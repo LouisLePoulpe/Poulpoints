@@ -1,0 +1,98 @@
+name: Release APK
+
+# APK Android signé avec la clé de production de Poulpoints, publié en
+# BROUILLON de release (visible seulement par les personnes ayant accès en
+# écriture au dépôt). Sert à corriger et installer l'app sans le PC, par
+# exemple depuis le téléphone (Claude ou l'app GitHub → Actions → Run workflow).
+# L'APK s'installe par-dessus l'app existante (même signature).
+#
+# Secrets obligatoires (Réglages du dépôt → Secrets and variables → Actions) :
+#   POULPOINTS_KEYSTORE_BASE64    production.p12, en base64
+#   POULPOINTS_KEYSTORE_PASSWORD  mot de passe du keystore et de la clé
+#
+# Le brouillon n'est pas publié automatiquement : la recette F-Droid vérifie
+# les binaires publiés, à vérifier avant de passer le brouillon en release.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Même version que le sous-module vendor/flutter.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+
+      - name: Clé de signature
+        env:
+          KEYSTORE: ${{ secrets.POULPOINTS_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.POULPOINTS_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE" || { echo "Secret POULPOINTS_KEYSTORE_BASE64 absent"; exit 1; }
+          test -n "$PASSWORD" || { echo "Secret POULPOINTS_KEYSTORE_PASSWORD absent"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/production.p12"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=poulpoints\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/production.p12" "$PASSWORD" "$PASSWORD" > "$RUNNER_TEMP/signing.properties"
+          echo "POULPOINTS_SIGNING_PROPERTIES=$RUNNER_TEMP/signing.properties" >> "$GITHUB_ENV"
+
+      - run: flutter pub get --enforce-lockfile
+
+      - name: Tests
+        run: flutter test
+
+      - name: Compiler l'APK
+        run: |
+          flutter build apk --release --target-platform android-arm64
+          python3 tool/check_android_release.py build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Vérifier la signature (clé de production)
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
+            | grep -i 'SHA-256 digest: 90de77778ee013f9a66c8fa9a64dda1b9a5c7b25e8c779b997a46fe1385d2857'
+
+      - name: Brouillon de release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          apk="Poulpoints_v${version}_Android_ARM64.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          sha256sum "$apk" > SHA256SUMS
+          printf '%s\n' \
+            "APK Android Poulpoints $version, compilé par GitHub Actions depuis $GITHUB_SHA." \
+            "Signé avec la clé de production : s'installe par-dessus l'app existante." \
+            "" \
+            "Brouillon : vérifier avant de le publier (recette F-Droid)." \
+            > notes.md
+          if gh release view "v$version" > /dev/null 2>&1; then
+            if [ "$(gh release view "v$version" --json isDraft -q .isDraft)" != "true" ]; then
+              echo "La release v$version est déjà publiée : augmenter la version dans pubspec.yaml."
+              exit 1
+            fi
+            gh release upload "v$version" "$apk" SHA256SUMS --clobber
+            gh release edit "v$version" --target "$GITHUB_SHA" --notes-file notes.md
+          else
+            gh release create "v$version" "$apk" SHA256SUMS \
+              --draft --prerelease --target "$GITHUB_SHA" \
+              --title "Poulpoints $version" --notes-file notes.md
+          fi
+
+      - name: Effacer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/production.p12" "$RUNNER_TEMP/signing.properties"
