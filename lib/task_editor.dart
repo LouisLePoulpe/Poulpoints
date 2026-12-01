@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'recurrence.dart';
+import 'wall_time.dart';
 export 'task_actions.dart' show completeTask;
 
 String formatDeadline(DateTime date, bool withTime) {
@@ -75,7 +76,8 @@ class _TaskEditorState extends State<TaskEditor> {
     priority = task?.priority ?? false;
     hasTime = task?.hasDueTime ?? false;
     reminderMinutes = task?.reminderMinutes;
-    due = task?.dueDate?.toLocal();
+    // The editor works in local DateTimes; Task turns them back into wall times.
+    due = task?.dueDate == null ? null : wallToLocal(task!.dueDate!);
     final saved = task?.recurrenceRule;
     intervalController = TextEditingController(text: '${saved?.interval ?? 1}');
     unit = saved?.unit ?? 'daily';

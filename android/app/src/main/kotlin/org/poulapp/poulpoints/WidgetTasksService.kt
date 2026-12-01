@@ -42,13 +42,15 @@ object WidgetTasks {
     fun row(c: Context, task: JSONObject): RemoteViews {
         val row = RemoteViews(c.packageName, R.layout.poulpoints_widget_row)
         row.setTextViewText(R.id.task_title, task.getString("title"))
-        val due = if (task.isNull("due")) "" else " · " +
+        // Wall-clock deadline read in the current zone: 09:00 stays 09:00 abroad.
+        val dueMillis = Integration.dueMillis(task)
+        val due = if (dueMillis == null) "" else " · " +
             (if (task.optBoolean("hasDueTime", true))
                 java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
              else java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT))
-                .format(java.util.Date(task.getLong("due")))
+                .format(java.util.Date(dueMillis))
         row.setTextViewText(R.id.task_detail, task.getString("list") + due)
-        val overdue = if (task.isNull("due")) null else overdueDays(task.getLong("due"), System.currentTimeMillis())
+        val overdue = if (dueMillis == null) null else overdueDays(dueMillis, System.currentTimeMillis())
         if (overdue != null) {
             row.setViewVisibility(R.id.task_overdue_bar, View.VISIBLE)
             row.setViewVisibility(R.id.task_overdue_label, View.VISIBLE)

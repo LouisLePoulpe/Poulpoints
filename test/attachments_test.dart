@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poulpoints/models.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:poulpoints/task_actions.dart';
 
 void main() {
-  const task = Task(id: 'file-task', title: 'Document', list: 'Personnel');
+  final task = Task(id: 'file-task', title: 'Document', list: 'Personnel');
   test(
     'Completion retires attachments exactly once and reopening does not restore them',
     () {
@@ -23,7 +24,7 @@ void main() {
     );
     final next = completeTask(recurring, true);
     expect(next.done, false);
-    expect(next.dueDate, DateTime(2026, 10, 17, 12));
+    expect(next.dueDate, asWall(DateTime(2026, 10, 17, 12)));
     expect(next.attachmentCycle, 1);
     expect(moveOccurrence(next, DateTime(2026, 10, 18)).attachmentCycle, 1);
   });

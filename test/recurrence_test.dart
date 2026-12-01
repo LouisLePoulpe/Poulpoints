@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:poulpoints/recurrence.dart';
 import 'package:poulpoints/main.dart';
 import 'package:poulpoints/task_editor.dart';
@@ -74,7 +75,10 @@ void main() {
       jsonDecode(jsonEncode(task.toJson())) as Map<String, dynamic>,
     ).copyWith(notes: 'Note');
     expect(restored.recurrenceRule!.toJson(), rule.toJson());
-    expect(completeTask(restored, true).dueDate, DateTime(2026, 10, 13, 10));
+    expect(
+      completeTask(restored, true).dueDate,
+      asWall(DateTime(2026, 10, 13, 10)),
+    );
     expect(
       () => RecurrenceRule.fromJson({...rule.toJson(), 'interval': 0}),
       throwsFormatException,
@@ -139,7 +143,7 @@ void main() {
     await tapText('Jour de la semaine');
     await tapText('Enregistrer');
     expect(result!.recurrenceRule!.label, 'Chaque mois, le premier samedi');
-    expect(result!.dueDate, DateTime(2026, 11, 7));
+    expect(result!.dueDate, asWall(DateTime(2026, 11, 7)));
     await tapText('Ouvrir');
     await tester.ensureVisible(find.text('Chaque mois, le premier samedi'));
     expect(find.text('Chaque mois, le premier samedi'), findsOneWidget);

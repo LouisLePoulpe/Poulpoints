@@ -46,12 +46,12 @@ void main() {
     // The Paris DST transition means this is not necessarily 48 elapsed hours.
     expect(overdueLabel(task, DateTime(2027, 3, 29, 11)), 'J+2');
     expect(overdueLabel(fixture(due, done: true), DateTime(2027, 3, 29)), isNull);
-    expect(overdueLabel(const Task(id: 'a', title: 'Sans date', list: 'Personnel'),
+    expect(overdueLabel(Task(id: 'a', title: 'Sans date', list: 'Personnel'),
         DateTime(2027, 3, 29)), isNull);
   });
 
   test('Version displayed in About corresponds to source release', () {
-    expect(poulpointsFullVersion, '0.8.7+28');
+    expect(poulpointsFullVersion, '0.8.8+29');
   });
 
   testWidgets('New date defaults to on-time reminder even without hour', (tester) async {

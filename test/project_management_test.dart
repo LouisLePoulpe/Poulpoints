@@ -10,7 +10,7 @@ class ProjectRepository extends TaskRepository {
   ProjectRepository(super.handle);
   TaskSnapshot data = TaskSnapshot(
     tasks: [
-      const Task(
+      Task(
         id: 'a',
         title: 'À conserver',
         list: 'Projet test',

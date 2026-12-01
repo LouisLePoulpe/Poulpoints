@@ -1,4 +1,5 @@
 import 'recurrence.dart';
+import 'wall_time.dart';
 
 const recurrenceLabels = {
   'none': 'Aucune',
@@ -9,13 +10,15 @@ const recurrenceLabels = {
 };
 
 class Task {
-  const Task({
+  /// Les dates sont ramenées en heures murales (voir wall_time.dart) : elles
+  /// ne bougent pas quand l'appareil change de fuseau.
+  Task({
     required this.id,
     required this.title,
     required this.list,
     this.done = false,
     this.priority = false,
-    this.dueDate,
+    DateTime? dueDate,
     this.notes = '',
     this.location = '',
     this.recurrence = 'none',
@@ -26,10 +29,12 @@ class Task {
     this.reminderMinutes,
     this.reminderOffsets,
     this.tags = const [],
-    this.occurrenceAnchor,
-    this.snoozedUntil,
+    DateTime? occurrenceAnchor,
+    DateTime? snoozedUntil,
     this.attachmentCycle = 0,
-  });
+  }) : dueDate = asWallOrNull(dueDate),
+       occurrenceAnchor = asWallOrNull(occurrenceAnchor),
+       snoozedUntil = asWallOrNull(snoozedUntil);
 
   final String id;
   final String title;
@@ -119,7 +124,7 @@ class Task {
     'list': list,
     'done': done,
     'priority': priority,
-    'dueDate': dueDate?.toIso8601String(),
+    'dueDate': dueDate == null ? null : wallToIso(dueDate!),
     'notes': notes,
     'subtasks': subtasks.map((s) => s.toJson()).toList(),
     'updatedAt': updatedAt,
@@ -131,8 +136,8 @@ class Task {
     if (reminderOffsets != null) 'reminderOffsets': reminders,
     if (tags.isNotEmpty) 'tags': tags,
     if (occurrenceAnchor != null)
-      'occurrenceAnchor': occurrenceAnchor!.toIso8601String(),
-    if (snoozedUntil != null) 'snoozedUntil': snoozedUntil!.toIso8601String(),
+      'occurrenceAnchor': wallToIso(occurrenceAnchor!),
+    if (snoozedUntil != null) 'snoozedUntil': wallToIso(snoozedUntil!),
   };
 
   factory Task.fromJson(Map<String, dynamic> data) => Task(
@@ -140,16 +145,14 @@ class Task {
     reminderMinutes: data['reminderMinutes'] as int?,
     reminderOffsets: (data['reminderOffsets'] as List?)?.cast<int>(),
     tags: (data['tags'] as List?)?.cast<String>() ?? const [],
-    occurrenceAnchor: DateTime.tryParse(
-      data['occurrenceAnchor'] as String? ?? '',
-    ),
-    snoozedUntil: DateTime.tryParse(data['snoozedUntil'] as String? ?? ''),
+    occurrenceAnchor: parseWall(data['occurrenceAnchor'] as String?),
+    snoozedUntil: parseWall(data['snoozedUntil'] as String?),
     id: data['id'] as String,
     title: data['title'] as String,
     list: data['list'] as String? ?? 'Personnel',
     done: data['done'] as bool? ?? false,
     priority: data['priority'] as bool? ?? false,
-    dueDate: DateTime.tryParse(data['dueDate'] as String? ?? ''),
+    dueDate: parseWall(data['dueDate'] as String?),
     updatedAt: (data['updatedAt'] as num?)?.toInt() ?? 0,
     location: data['location'] as String? ?? '',
     recurrence: recurrenceLabels.containsKey(data['recurrence'])

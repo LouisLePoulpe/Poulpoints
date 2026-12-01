@@ -250,4 +250,49 @@ class IntegrationTest {
         assertEquals("42",commands.getJSONObject(commands.keys().next()).getString("revision"))
     }
 
+    // Voyage : les échéances sont des heures murales (sans fuseau).
+    private fun wall(millis: Long, zone: String) = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", java.util.Locale.ROOT)
+        .apply { timeZone = java.util.TimeZone.getTimeZone(zone) }.format(java.util.Date(millis))
+    private fun <T> inZone(zone: String, block: () -> T): T {
+        val previous = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+        try { return block() } finally { java.util.TimeZone.setDefault(previous) }
+    }
+    @Test fun wallClockTimeIsReadInTheCurrentZone() {
+        val paris = inZone("Europe/Paris") { Integration.wallMillis("2026-11-25T09:00:00.000") }
+        val newYork = inZone("America/New_York") { Integration.wallMillis("2026-11-25T09:00:00.000") }
+        assertEquals(java.time.Instant.parse("2026-11-25T08:00:00Z").toEpochMilli(), paris)
+        assertEquals(java.time.Instant.parse("2026-11-25T14:00:00Z").toEpochMilli(), newYork)
+        assertEquals(inZone("Europe/Paris") { Integration.wallMillis("2026-11-25T09:00") }, paris)
+        assertNull(Integration.wallMillis("demain"))
+    }
+    @Test fun remindersFollowTheTravellerAndAreNotRepeated() {
+        val now = System.currentTimeMillis()
+        val local = wall(now + 2 * 3600000L, "Europe/Paris")
+        val task = JSONObject().put("id","a").put("title","Dentiste").put("list","Personnel").put("revision","1")
+            .put("due", now + 2 * 3600000L).put("dueLocal", local).put("hasDueTime", true)
+            .put("remindAts", org.json.JSONArray().put(now + 2 * 3600000L))
+            .put("remindLocals", org.json.JSONArray().put(local))
+        val snapshot = JSONObject().put("version",1).put("tasks", org.json.JSONArray().put(task))
+        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        inZone("Europe/Paris") { Integration.publish(app, snapshot) }
+        val parisAt = alarms.scheduledAlarms.single().triggerAtTime
+        // Arrivée à New York : Android envoie TIMEZONE_CHANGED, le rappel suit l'heure locale.
+        inZone("America/New_York") { ReminderReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED)) }
+        val alarm = alarms.scheduledAlarms.single()
+        assertEquals(inZone("America/New_York") { Integration.wallMillis(local) }, alarm.triggerAtTime)
+        assertNotEquals(parisAt, alarm.triggerAtTime)
+        // Le rappel sonne une fois…
+        val fired = shadowOf(alarm.operation!!).savedIntent
+        app.getSystemService(AlarmManager::class.java).cancel(alarm.operation!!) // il a sonné
+        inZone("America/New_York") { ReminderReceiver().onReceive(app, fired) }
+        val manager = app.getSystemService(NotificationManager::class.java)
+        assertEquals(1, shadowOf(manager).size())
+        manager.cancelAll()
+        // …et pas une deuxième fois au retour à Paris (même heure murale).
+        inZone("Europe/Paris") { ReminderReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED)) }
+        assertEquals(0, alarms.scheduledAlarms.size)
+        // Le widget affiche l'échéance dans le fuseau actuel.
+        assertEquals(inZone("America/New_York") { Integration.wallMillis(local) }, inZone("America/New_York") { Integration.dueMillis(task) })
+    }
 }

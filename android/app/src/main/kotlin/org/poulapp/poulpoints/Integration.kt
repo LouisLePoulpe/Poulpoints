@@ -50,11 +50,49 @@ object Integration {
         val exact = Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
         return if (!enabled) "Notifications désactivées dans Android." else if (exact) "Notifications actives ; horaires précis autorisés." else "Notifications actives ; horaires approximatifs (économie de batterie Android)."
     }
-    private fun alarmIntent(c: Context, task: JSONObject): PendingIntent {
+    private fun alarmIntent(c: Context, task: JSONObject, key: String? = null): PendingIntent {
         val id = task.getString("id")
         val i = Intent(c, ReminderReceiver::class.java).setAction("REMIND").setData(Uri.Builder().scheme("poulpoints-reminder").authority("task").appendPath(id).build())
-            .putExtra("id",id).putExtra("at",task.optLong("remindAt"))
+            .putExtra("id",id).putExtra("at",task.optLong("remindAt")).putExtra("key",key)
         return PendingIntent.getBroadcast(c,0,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private val WALL = Regex("""(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?""")
+
+    /**
+     * Instant of a wall-clock time written by the app ("2026-11-25T09:00:00.000",
+     * no zone) in the device's CURRENT zone. Deadlines are wall-clock times:
+     * after a flight, a 09:00 reminder rings at 09:00 local time.
+     */
+    fun wallMillis(text: String?): Long? {
+        val m = WALL.matchEntire(text ?: return null) ?: return null
+        val v = m.groupValues
+        val cal = java.util.Calendar.getInstance()
+        cal.clear()
+        cal.set(v[1].toInt(), v[2].toInt() - 1, v[3].toInt(), v[4].toInt(), v[5].toInt(), v[6].ifEmpty { "0" }.toInt())
+        cal.set(java.util.Calendar.MILLISECOND, v[7].padEnd(3, '0').take(3).toInt())
+        return cal.timeInMillis
+    }
+
+    /** Deadline instant in the current zone (wall-clock field first, legacy epoch otherwise). */
+    fun dueMillis(task: JSONObject): Long? =
+        wallMillis(task.optString("dueLocal").takeIf { !task.isNull("dueLocal") })
+            ?: if (task.isNull("due")) null else task.optLong("due")
+
+    /**
+     * Reminders as (stable key, instant in the current zone). The key does not
+     * change with the zone, so a reminder already shown is not shown again
+     * after a time zone change. Older snapshots (epoch only) key by instant.
+     */
+    fun reminders(task: JSONObject): List<Pair<String, Long>> {
+        val locals = task.optJSONArray("remindLocals")
+        if (locals != null) {
+            return (0 until locals.length()).mapNotNull { n ->
+                val text = locals.optString(n)
+                wallMillis(text)?.let { "w$text" to it }
+            }.distinctBy { it.first }.sortedBy { it.second }
+        }
+        return times(task).map { it.toString() to it }
     }
     fun publish(c: Context, data: JSONObject) {
         val alarms = c.getSystemService(AlarmManager::class.java)
@@ -66,7 +104,7 @@ object Integration {
             val task = old.getJSONObject(n)
             if (!task.isNull("remindAt")) alarms.cancel(alarmIntent(c,task))
             val current = upcoming[task.getString("id")]
-            if (current == null || times(current) != times(task))
+            if (current == null || reminders(current).map { it.first } != reminders(task).map { it.first })
                 c.getSystemService(NotificationManager::class.java).cancel(task.getString("id"),0)
         }
         // Newly-created or newly-scheduled reminders already in the past
@@ -77,15 +115,21 @@ object Integration {
         val delivered = prefs(c).getStringSet("delivered", emptySet())!!.toMutableSet()
         for (n in 0 until next.length()) {
             val task = next.getJSONObject(n)
-            val previousTimes = oldById[task.getString("id")]?.let { times(it) } ?: emptyList()
-            for (at in times(task)) {
-                if (at < now && at !in previousTimes) delivered.add("${task.getString("id")}:$at")
+            val id = task.getString("id")
+            val previous = oldById[id]?.let { reminders(it) } ?: emptyList()
+            val previousKeys = previous.map { it.first }.toSet()
+            val previousTimes = previous.map { it.second }.toSet()
+            for ((key, at) in reminders(task)) {
+                // Same reminder already shown under its former key (older
+                // version keyed by instant): keep it shown once.
+                if ("$id:$at" in delivered) delivered.add("$id:$key")
+                if (at < now && key !in previousKeys && at !in previousTimes) delivered.add("$id:$key")
             }
         }
         val activeKeys = mutableSetOf<String>()
         for (i in 0 until next.length()) {
             val task = next.getJSONObject(i)
-            for (at in times(task)) activeKeys.add("${task.getString("id")}:$at")
+            for ((key, _) in reminders(task)) activeKeys.add("${task.getString("id")}:$key")
         }
         delivered.retainAll(activeKeys)
         if (!prefs(c).edit().putString("snapshot",data.toString()).putStringSet("delivered",delivered).remove("widgetError").commit()) throw IllegalStateException("Storage failed")
@@ -105,9 +149,9 @@ object Integration {
         val now = System.currentTimeMillis()
         for (n in 0 until tasks.length()) {
             val task = tasks.getJSONObject(n)
-            val at = times(task).firstOrNull { it >= now - 86400000L && "${task.getString("id")}:$it" !in delivered } ?: continue
+            val (key, at) = reminders(task).firstOrNull { it.second >= now - 86400000L && "${task.getString("id")}:${it.first}" !in delivered } ?: continue
             val whenAt = maxOf(at,now+1000)
-            val pending = alarmIntent(c,JSONObject(task.toString()).put("remindAt",at))
+            val pending = alarmIntent(c,JSONObject(task.toString()).put("remindAt",at),key)
             if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
                 try { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,whenAt,pending) }
                 catch (_: SecurityException) { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,whenAt,pending) }
@@ -131,15 +175,16 @@ class ReminderReceiver : BroadcastReceiver() {
         if (intent.action != "REMIND") { Integration.schedule(c); PoulpointsWidget.refresh(c); return }
         val id = intent.getStringExtra("id") ?: return
         val at = intent.getLongExtra("at",-1)
+        val reminderKey = intent.getStringExtra("key") ?: at.toString()
         val tasks = Integration.snapshot(c).getJSONArray("tasks")
         val delivered = Integration.prefs(c).getStringSet("delivered",emptySet())!!.toMutableSet()
-        val key = "$id:$at"
+        val key = "$id:$reminderKey"
         if (key in delivered) return
         val manager = c.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return
         for (n in 0 until tasks.length()) {
             val task = tasks.getJSONObject(n)
-            if (task.getString("id") != id || at !in Integration.times(task)) continue
+            if (task.getString("id") != id || Integration.reminders(task).none { it.first == reminderKey }) continue
             Integration.channel(c)
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c,"tasks") else Notification.Builder(c)
             val notification = builder.setSmallIcon(R.drawable.ic_notification).setContentTitle(task.getString("title"))
@@ -151,7 +196,7 @@ class ReminderReceiver : BroadcastReceiver() {
             delivered.add(key)
             // Keep only reminders still present in the current snapshot.
             val active = mutableSetOf<String>()
-            for (j in 0 until tasks.length()) { val t=tasks.getJSONObject(j);Integration.times(t).forEach { active.add("${t.getString("id")}:$it") } }
+            for (j in 0 until tasks.length()) { val t=tasks.getJSONObject(j);Integration.reminders(t).forEach { active.add("${t.getString("id")}:${it.first}") } }
             delivered.retainAll(active)
             Integration.prefs(c).edit().putStringSet("delivered",delivered).commit()
             Integration.schedule(c)

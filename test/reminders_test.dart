@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poulpoints/models.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:poulpoints/task_editor.dart';
 import 'package:poulpoints/integration/projection.dart';
 import 'package:poulpoints/storage/task_repository.dart';
@@ -51,7 +52,7 @@ void main() {
     );
     final next = completeTask(t, true);
     expect(next.reminderMinutes, 15);
-    expect(next.dueDate, DateTime(2027, 1, 3, 10));
+    expect(next.dueDate, asWall(DateTime(2027, 1, 3, 10)));
     expect(next.subtasks.single.done, false);
     expect(
       projectTasks([next])['tasks'][0]['remindAt'],

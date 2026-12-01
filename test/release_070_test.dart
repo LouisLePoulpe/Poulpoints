@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poulpoints/models.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:poulpoints/task_actions.dart';
 import 'package:poulpoints/integration/projection.dart';
 import 'package:poulpoints/storage/task_repository.dart';
@@ -101,7 +102,7 @@ void main() {
         moved.copyWith(snoozedUntil: DateTime(2027, 1, 4, 11)),
         true,
       );
-      expect(next.dueDate, DateTime(2027, 1, 9, 10));
+      expect(next.dueDate, asWall(DateTime(2027, 1, 9, 10)));
       expect(next.occurrenceAnchor, isNull);
       expect(next.snoozedUntil, isNull);
       expect(next.reminders, [0, 60]);

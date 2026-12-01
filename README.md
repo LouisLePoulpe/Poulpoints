@@ -12,6 +12,10 @@ Tâches et sous-tâches, projets, priorités, échéances datées et horaires, l
 
 La suppression d’un projet transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
 
+## Version 0.8.8
+
+Voyages et changements de fuseau horaire : une échéance à 09:00 reste à 09:00 dans le fuseau où se trouve l’appareil. Auparavant, après un changement de fuseau, l’application ouverte décalait les heures (par exemple 09:00 devenait 03:00 à New York), les réenregistrait ainsi et la synchronisation propageait le décalage aux autres appareils. Les rappels Android et le widget recalculent aussi leurs heures à chaque changement de fuseau, sans rappel en double. Le format enregistré et synchronisé ne change pas : compatible avec les appareils en 0.8.7. Application Android : versionCode 29.
+
 ## Version 0.8.7
 
 Sous-tâches : renommage et suppression par le menu ⋮, réorganisation par appui long puis glisser (vibration au moment de la prise) ou avec Monter / Descendre. L’ordre choisi est celui de la liste déjà enregistrée dans chaque tâche : il est conservé, exporté et synchronisé, y compris avec les appareils encore en 0.8.6. Application Android : versionCode 28.

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sembast/sembast_memory.dart';
 import 'package:poulpoints/main.dart';
@@ -129,7 +130,10 @@ void main() {
       });
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(repository.data.tasks.single.dueDate, DateTime(2027, 1, 3, 10));
+      expect(
+        repository.data.tasks.single.dueDate,
+        asWall(DateTime(2027, 1, 3, 10)),
+      );
       expect(bridge.pending, isEmpty);
       expect(
         bridge.projection!['tasks'][0]['remindAt'],
@@ -143,7 +147,10 @@ void main() {
       });
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(repository.data.tasks.single.dueDate, DateTime(2027, 1, 3, 10));
+      expect(
+        repository.data.tasks.single.dueDate,
+        asWall(DateTime(2027, 1, 3, 10)),
+      );
       expect(bridge.pending, isEmpty);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();

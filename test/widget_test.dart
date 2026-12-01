@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:poulpoints/main.dart';
 import 'package:poulpoints/task_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -80,7 +81,7 @@ void main() {
         subtasks: const [Subtask(id: 's', title: 'Étape', done: true)],
       );
       final next = completeTask(task, true);
-      expect(next.dueDate, entry.value);
+      expect(next.dueDate, asWall(entry.value));
       expect(next.done, false);
       expect(next.subtasks.single.done, false);
       expect(next.location, 'Maison');
@@ -88,7 +89,7 @@ void main() {
     }
     expect(
       completeTask(
-        const Task(id: 't', title: 'Unique', list: 'Personnel'),
+        Task(id: 't', title: 'Unique', list: 'Personnel'),
         true,
       ).done,
       true,

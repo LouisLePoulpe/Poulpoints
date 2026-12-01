@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'wall_time.dart';
 
 // Advance one calendar occurrence, preserving local wall-clock time.
 // Monthly dates are clamped to the last day of the following month.
@@ -24,10 +25,10 @@ Task completeTask(Task task, bool done) {
             : task.attachmentCycle,
       );
     }
-    next = task.recurrenceRule!.next(date.toLocal());
+    next = task.recurrenceRule!.next(asWall(date));
   } else if (task.recurrence == 'monthly') {
-    final lastDay = DateTime(date.year, date.month + 2, 0).day;
-    next = DateTime(
+    final lastDay = DateTime.utc(date.year, date.month + 2, 0).day;
+    next = DateTime.utc(
       date.year,
       date.month + 1,
       date.day > lastDay ? lastDay : date.day,
@@ -35,7 +36,7 @@ Task completeTask(Task task, bool done) {
       date.minute,
     );
   } else {
-    next = DateTime(
+    next = DateTime.utc(
       date.year,
       date.month,
       date.day + (task.recurrence == 'weekly' ? 7 : 1),

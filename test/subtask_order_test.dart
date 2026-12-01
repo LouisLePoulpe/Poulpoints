@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:sembast/sembast_memory.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:poulpoints/cloud/cloud_sync.dart';
@@ -133,7 +134,7 @@ void main() {
       expect(titles(next), ['C', 'Passeport', 'B']);
       expect(next.subtasks.map((s) => s.id), ['id-C', 'id-A', 'id-B']);
       expect(next.subtasks.every((s) => !s.done), isTrue);
-      expect(next.dueDate, DateTime(2027, 3, 2, 9));
+      expect(next.dueDate, asWall(DateTime(2027, 3, 2, 9)));
     });
   });
 

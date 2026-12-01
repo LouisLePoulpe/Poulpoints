@@ -747,8 +747,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         'Étiquettes : ${t.tags.join(", ")}',
         'Répétition : ${t.recurrenceRule?.label ?? recurrenceLabels[t.recurrence]}',
         'Rappels : ${t.reminders.join(", ")} minutes avant',
-        'Rappel reporté : ${t.snoozedUntil ?? "aucun"}',
-        'Occurrence initiale : ${t.occurrenceAnchor ?? "aucune"}',
+        'Rappel reporté : ${t.snoozedUntil == null ? "aucun" : formatDeadline(t.snoozedUntil!, true)}',
+        'Occurrence initiale : ${t.occurrenceAnchor == null ? "aucune" : formatDeadline(t.occurrenceAnchor!, t.hasDueTime)}',
         'Sous-tâches : ${t.subtasks.map((s) => "${s.done ? "✓" : "○"} ${s.title}").join(" ; ")}',
         'Notes : ${t.notes}',
       ].join('\n');

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:poulpoints/models.dart';
+import 'package:poulpoints/wall_time.dart';
 import 'package:poulpoints/storage/database_handle.dart';
 import 'package:poulpoints/storage/task_repository.dart';
 import 'package:poulpoints/integration/runtime.dart';
@@ -89,7 +90,7 @@ void main() {
         snooze: true,
       );
       expect(retry.changed, false);
-      expect(retry.snapshot.tasks.first.snoozedUntil, reminder);
+      expect(retry.snapshot.tasks.first.snoozedUntil, asWallOrNull(reminder));
     },
   );
 
@@ -111,7 +112,7 @@ void main() {
       expect(result.changed, isTrue);
       expect(result.snapshot.tasks[1].title, 'Modification récente');
       final next = result.snapshot.tasks.first;
-      expect(next.dueDate, DateTime(2027, 1, 3, 10));
+      expect(next.dueDate, asWall(DateTime(2027, 1, 3, 10)));
       expect(next.location, 'Maison');
       expect(next.reminderMinutes, 15);
       expect(next.subtasks.single.done, isFalse);
@@ -156,7 +157,7 @@ void main() {
       expect(bridge.pending, hasLength(1));
       expect(
         (await repo.load(prefs)).tasks.first.dueDate,
-        DateTime(2027, 1, 3, 10),
+        asWall(DateTime(2027, 1, 3, 10)),
       );
       bridge.failPublish = false;
       runtime = IntegrationRuntime(
@@ -167,7 +168,7 @@ void main() {
       expect(bridge.pending, isEmpty);
       expect(
         (await repo.load(prefs)).tasks.first.dueDate,
-        DateTime(2027, 1, 3, 10),
+        asWall(DateTime(2027, 1, 3, 10)),
       );
       expect(
         bridge.projection!['tasks'][0]['remindAt'],
@@ -185,7 +186,7 @@ void main() {
       expect(results.where((r) => r.changed), hasLength(1));
       expect(
         (await repo.load(prefs)).tasks.first.dueDate,
-        DateTime(2027, 1, 3, 10),
+        asWall(DateTime(2027, 1, 3, 10)),
       );
     },
   );
@@ -210,7 +211,10 @@ void main() {
       final retry = await disk.completeFromWidget('a:42', 'a', '42');
       expect(retry.accepted, isTrue);
       expect(retry.changed, isFalse);
-      expect(retry.snapshot.tasks.first.dueDate, DateTime(2027, 1, 3, 10));
+      expect(
+        retry.snapshot.tasks.first.dueDate,
+        asWall(DateTime(2027, 1, 3, 10)),
+      );
     } finally {
       await disk?.close();
       await dir.delete(recursive: true);

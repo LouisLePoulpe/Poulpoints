@@ -86,7 +86,39 @@ class RecurrenceRule {
   // The first deadline anchors active weeks/months. End-of-month dates clamp
   // without changing the configured day (31 Jan -> 28 Feb -> 31 Mar).
   DateTime next(DateTime date, {bool inclusive = false}) {
-    DateTime at(int year, int month, int day) => DateTime(
+    // Same kind as [date]: a wall time (UTC-marked, see wall_time.dart) stays
+    // one, so comparisons below never mix a local and a wall time.
+    DateTime make(
+      int year,
+      int month,
+      int day, [
+      int hour = 0,
+      int minute = 0,
+      int second = 0,
+      int millisecond = 0,
+      int microsecond = 0,
+    ]) => date.isUtc
+        ? DateTime.utc(
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millisecond,
+            microsecond,
+          )
+        : DateTime(
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millisecond,
+            microsecond,
+          );
+    DateTime at(int year, int month, int day) => make(
       year,
       month,
       day,
@@ -113,8 +145,8 @@ class RecurrenceRule {
       );
     }
     DateTime inMonth(int offset) {
-      final first = DateTime(date.year, date.month + offset, 1);
-      final last = DateTime(first.year, first.month + 1, 0);
+      final first = make(date.year, date.month + offset, 1);
+      final last = make(first.year, first.month + 1, 0);
       int day;
       if (monthMode == 'date') {
         day = monthDay > last.day ? last.day : monthDay;

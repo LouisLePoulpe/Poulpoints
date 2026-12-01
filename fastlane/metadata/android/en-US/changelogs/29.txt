@@ -1,0 +1,3 @@
+Travel: a deadline at 09:00 stays at 09:00 in the device's time zone.
+Times are no longer shifted, nor saved shifted, after a time zone change.
+Android reminders and widget follow the new time zone, without duplicate reminders.
