@@ -89,8 +89,8 @@ jobs:
             > notes.md
           if gh release view "v$version" > /dev/null 2>&1; then
             if [ "$(gh release view "v$version" --json isDraft -q .isDraft)" != "true" ]; then
-              echo "La release v$version est déjà publiée : augmenter la version dans pubspec.yaml."
-              exit 1
+              echo "::warning::La release v$version est déjà publiée : APK disponible seulement en artefact. Augmenter la version dans pubspec.yaml pour un nouveau brouillon."
+              exit 0
             fi
             gh release upload "v$version" "$apk" SHA256SUMS --clobber
             gh release edit "v$version" --target "$GITHUB_SHA" --notes-file notes.md
