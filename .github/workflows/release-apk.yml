@@ -66,6 +66,13 @@ jobs:
           "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
             | grep -i 'SHA-256 digest: 90de77778ee013f9a66c8fa9a64dda1b9a5c7b25e8c779b997a46fe1385d2857'
 
+      # Toujours disponible (onglet Actions), même si la release existe déjà.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: poulpoints-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
       - name: Brouillon de release
         env:
           GH_TOKEN: ${{ github.token }}
