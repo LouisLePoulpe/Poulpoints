@@ -15,4 +15,14 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- « Quelles tâches afficher ? », when the widget is put on the home screen. -->
+    <style name="WidgetSettings" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:alertDialogTheme">@style/WidgetSettingsDialog</item>
+    </style>
+    <style name="WidgetSettingsDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/poul_widget_background</item>
+        <item name="android:textColorPrimary">@color/poul_widget_text</item>
+        <item name="android:textColorAlertDialogListItem">@color/poul_widget_text</item>
+        <item name="android:colorAccent">@color/poul_widget_edge</item>
+    </style>
 </resources>

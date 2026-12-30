@@ -1,204 +1,298 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
-import org.kde.plasma.plasma5support as Plasma5Support
 
+import "poul"
+
+// The tasks of PoulPoints. Reads what the app publishes through helper.py;
+// ticking a task asks the app to finish it, without opening its window.
 PlasmoidItem {
     id: root
-    preferredRepresentation: fullRepresentation
-    property var tasks: []
-    property string selectedList: ""
-    property var lists: ["Toutes les listes"]
-    property double nowMs: Date.now()
 
-    function isOverdue(task) {
-        // La projection Flutter ne contient que les tâches non terminées.
-        // Les échéances sont enregistrées en millisecondes Unix.
-        // Sans heure, une tâche n’est en retard qu’une fois sa journée passée.
-        const limit = task && task.hasDueTime === false
-            ? new Date(root.nowMs).setHours(0, 0, 0, 0) : root.nowMs
-        return task && typeof task.due === "number" && isFinite(task.due) && task.due < limit
+    property var tasks: []
+    property string error: "Chargement…"
+    // Name of the list shown; empty: all of them.
+    property string selected: ""
+    property double nowMs: Date.now()
+    // Ticked here, until the app publishes the list without them.
+    property var ticked: ({})
+    readonly property var lists: [...new Set(tasks.map(t => t.list))].sort((a, b) => a.localeCompare(b))
+    readonly property int late: tasks.filter(isLate).length
+    readonly property string helper: "python3 \"${XDG_DATA_HOME:-$HOME/.local/share}/poulpoints-desktop/helper.py\" "
+
+    Plasmoid.icon: "org.poulapp.poulpoints"
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+    toolTipMainText: "PoulPoints"
+    toolTipSubText: summary()
+
+    function summary() {
+        if (error) return error;
+        if (tasks.length === 0) return "Rien à faire";
+        return tasks.length + (tasks.length > 1 ? " tâches" : " tâche") + (late > 0 ? " · " + late + " en retard" : "");
     }
-    function overdueLabel(task) {
-        if (!root.isOverdue(task)) return ""
-        const due = new Date(task.due)
-        const now = new Date(root.nowMs)
-        // Comparer les jours calendaires locaux via UTC pour ignorer les jours
-        // de 23 ou 25 heures au changement d’heure.
-        const dueDay = Date.UTC(due.getFullYear(), due.getMonth(), due.getDate())
-        const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
-        const days = Math.round((today - dueDay) / 86400000)
-        return days <= 0 ? "En retard" : "J+" + days
+
+    // Without a time, a task is late once its day is over.
+    function isLate(task) {
+        const limit = task.hasDueTime === false ? new Date(nowMs).setHours(0, 0, 0, 0) : nowMs;
+        return typeof task.due === "number" && task.due < limit;
     }
-    function overdueCount() {
-        return root.tasks.filter(t => (root.selectedList === "" || t.list === root.selectedList) && root.isOverdue(t)).length
+
+    // Calendar days through UTC: a day may last 23 or 25 hours.
+    function daysFromToday(ms) {
+        const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+        return Math.round((day(new Date(ms)) - day(new Date(nowMs))) / 86400000);
     }
-    function visibleTasks() {
-        const filtered = root.selectedList === "" ? root.tasks : root.tasks.filter(t => t.list === root.selectedList)
-        // Prioriser les tâches en retard sans modifier l’ordre des autres.
-        return filtered.map((task, index) => ({task: task, index: index}))
-            .sort((a, b) => {
-                const firstLate = root.isOverdue(a.task)
-                const secondLate = root.isOverdue(b.task)
-                return firstLate === secondLate ? a.index - b.index : (firstLate ? -1 : 1)
-            }).map(entry => entry.task)
+
+    function lateText(task) {
+        const days = -daysFromToday(task.due);
+        return days <= 0 ? "En retard" : "J+" + days;
     }
-    function dueText(task) {
-        if (typeof task.due !== "number" || !isFinite(task.due)) return task.list
-        const format = task.hasDueTime ? "dd/MM/yyyy hh:mm" : "dd/MM/yyyy"
-        return task.list + " · " + new Date(task.due).toLocaleString(Qt.locale(), format)
+
+    function detail(task) {
+        if (typeof task.due !== "number") return task.list;
+        const due = new Date(task.due), days = daysFromToday(task.due), fr = Qt.locale("fr_FR");
+        const day = days === 0 ? "Aujourd'hui" : days === 1 ? "Demain" : days === -1 ? "Hier"
+            : fr.toString(due, due.getFullYear() === new Date(nowMs).getFullYear() ? "ddd d MMM" : "d MMM yyyy");
+        return task.list + " · " + day + (task.hasDueTime ? " à " + fr.toString(due, "HH:mm") : "");
     }
-    property string status: "Chargement…"
-    property string baseCommand: "python3 \"${XDG_DATA_HOME:-$HOME/.local/share}/poulpoints-desktop/helper.py\" "
-    function run(operation) { executable.connectSource(baseCommand + operation) }
-    Plasma5Support.DataSource {
-        id: executable
-        engine: "executable"
-        connectedSources: []
-        onNewData: function(sourceName, data) {
-            disconnectSource(sourceName)
-            if (sourceName === root.baseCommand + "read") {
-                try {
-                    const snapshot = JSON.parse(data.stdout)
-                    root.tasks = snapshot.tasks || []
-                    root.lists = ["Toutes les listes"].concat([...new Set(root.tasks.map(t => t.list))].sort())
-                    if (root.selectedList !== "" && root.lists.indexOf(root.selectedList) < 0) root.selectedList = ""
-                    root.status = snapshot.error || (root.tasks.length + " tâche(s) · données locales")
-                } catch (e) { root.status = "Installez le compagnon Bureau Poulpoints." }
-            } else {
-                root.status = data["exit code"] === 0 ? (sourceName.indexOf("complete ") >= 0 ? "Validation en cours…" : "Ouverture de Poulpoints…") : "Ouverture impossible : vérifiez l’installation."
-            }
+
+    // The late ones first, the others in the order of the app.
+    function shown() {
+        const some = tasks.filter(t => selected === "" || t.list === selected);
+        return some.filter(isLate).concat(some.filter(t => !isLate(t)));
+    }
+
+    function load(text) {
+        try {
+            const snapshot = JSON.parse(text);
+            tasks = snapshot.tasks || [];
+            error = snapshot.error || "";
+        } catch (e) {
+            error = "Installe PoulPoints sur ce PC.";
+        }
+        if (selected !== "" && !lists.includes(selected)) selected = "";
+        const left = {};
+        for (const t of tasks) {
+            // Still there after a minute: it was not finished after all.
+            if (ticked[t.id] && Date.now() - ticked[t.id] < 60000) left[t.id] = ticked[t.id];
+        }
+        ticked = left;
+    }
+
+    function call(operation, task) {
+        const target = JSON.stringify({ id: task.id, revision: task.revision });
+        runner.run(helper + operation + " " + Qt.btoa(unescape(encodeURIComponent(target))));
+    }
+
+    function finish(task) {
+        if (ticked[task.id]) return;
+        ticked = Object.assign({}, ticked, { [task.id]: Date.now() });
+        call("complete", task);
+    }
+
+    Runner {
+        id: runner
+        onFinished: (command, output, code) => {
+            if (command === root.helper + "read") root.load(output);
+            else if (code !== 0) root.error = "PoulPoints ne répond pas.";
         }
     }
-    Timer { interval: 5000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.run("read") }
-    Timer { interval: 60000; running: true; repeat: true; onTriggered: root.nowMs = Date.now() }
-    fullRepresentation: ColumnLayout {
-        Layout.minimumWidth: 270
-        Layout.minimumHeight: 260
-        Layout.preferredWidth: 340
-        Layout.preferredHeight: 420
-        RowLayout {
-            Image { source: "logo.png"; sourceSize.width: 34; sourceSize.height: 34; Layout.preferredWidth: 34; Layout.preferredHeight: 34 }
-            Label { text: "Poulpoints"; font.bold: true; font.pointSize: 16; Layout.fillWidth: true }
-            ToolButton { text: "＋"; Accessible.name: "Nouvelle tâche"; onClicked: root.run("new") }
-            ToolButton { text: "↗"; Accessible.name: "Ouvrir Poulpoints"; onClicked: root.run("open") }
+    Timer {
+        interval: 5000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            root.nowMs = Date.now();
+            runner.run(root.helper + "read");
         }
-        Label { text: root.status; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pointSize: 9 }
-        Label {
-            visible: root.overdueCount() > 0
-            text: "⚠ " + root.overdueCount() + " tâche(s) en retard"
-            color: Kirigami.Theme.negativeTextColor
-            font.bold: true
-            font.pointSize: 9
-            Layout.fillWidth: true
+    }
+
+    compactRepresentation: PoulIcon {
+        app: "points"
+        onClicked: root.expanded = !root.expanded
+    }
+
+    fullRepresentation: PoulCard {
+        id: card
+        app: "points"
+        suffix: "Points"
+        subtitle: root.summary()
+        addLabel: "Nouvelle tâche"
+        openLabel: "Ouvrir PoulPoints"
+        dark: PoulTheme.dark
+        onAddClicked: runner.run(root.helper + "new")
+        onOpenClicked: runner.run(root.helper + "open")
+
+        Layout.minimumWidth: 250 * unit
+        Layout.preferredWidth: 340 * unit
+        Layout.minimumHeight: 240 * unit
+        Layout.preferredHeight: 420 * unit
+
+        PoulScrollBar {
+            list: list
+            tones: card.tones
+            unit: card.unit
         }
-        ComboBox {
-            Layout.fillWidth: true
-            model: root.lists
-            currentIndex: Math.max(0, root.lists.indexOf(root.selectedList))
-            onActivated: root.selectedList = currentIndex === 0 ? "" : currentText
-        }
-        ScrollView {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            ListView {
-                model: root.visibleTasks()
-                spacing: 12
-                delegate: Item {
-                    id: taskRow
-                    required property var modelData
-                    readonly property bool overdue: root.isOverdue(modelData)
-                    readonly property string overdueTag: root.overdueLabel(modelData)
-                    width: ListView.view.width
-                    height: Math.max(50, taskInfo.implicitHeight + 12)
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: 4
-                        radius: 2
-                        visible: taskRow.overdue
-                        color: Kirigami.Theme.negativeTextColor
-                    }
-                    ToolButton {
-                        id: completeButton
-                        anchors.left: parent.left
-                        anchors.verticalCenter: taskInfo.verticalCenter
-                        width: 34
-                        height: 34
-                        text: "○"
-                        Accessible.name: "Terminer " + taskRow.modelData.title
-                        onClicked: root.run("complete " + Qt.btoa(unescape(encodeURIComponent(JSON.stringify({id:taskRow.modelData.id, revision:taskRow.modelData.revision})))))
-                    }
-                    Column {
-                        id: taskInfo
-                        anchors.left: completeButton.right
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.topMargin: 6
-                        anchors.rightMargin: 6
-                        spacing: 2
-                        Row {
-                            width: parent.width
-                            spacing: 6
-                            Label {
-                                width: Math.max(0, parent.width - (lateBadge.visible ? lateBadge.width + parent.spacing : 0))
-                                text: taskRow.modelData.title
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 6 * card.unit
+
+            Flickable {
+                id: chips
+                Layout.fillWidth: true
+                Layout.preferredHeight: 28 * card.unit
+                visible: root.lists.length > 1
+                clip: true
+                contentWidth: chipRow.width
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                Row {
+                    id: chipRow
+                    height: parent.height
+                    spacing: 6 * card.unit
+                    Repeater {
+                        model: [""].concat(root.lists)
+                        delegate: Rectangle {
+                            id: chip
+                            required property string modelData
+                            readonly property bool chosen: modelData === root.selected
+                            width: chipText.implicitWidth + 22 * card.unit
+                            height: 26 * card.unit
+                            radius: height / 2
+                            color: chosen ? card.tones.yellow : card.tones.background
+                            border.width: (chosen ? 2 : 1.5) * card.unit
+                            border.color: chosen ? card.tones.navy : card.tones.line
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: chipText.text
+                            Accessible.checked: chosen
+                            Keys.onSpacePressed: root.selected = modelData
+                            PoulText {
+                                id: chipText
+                                anchors.centerIn: parent
+                                text: chip.modelData || "Toutes"
+                                color: chip.chosen ? card.tones.navy : card.tones.text
+                                size: 12.5 * card.unit
+                                weight: 700
                             }
-                            Rectangle {
-                                id: lateBadge
-                                visible: taskRow.overdue
-                                width: visible ? lateLabel.implicitWidth + 12 : 0
-                                height: 21
-                                radius: 6
-                                color: Qt.rgba(1.0, 0.22, 0.22, 0.16)
-                                Label {
-                                    id: lateLabel
-                                    anchors.centerIn: parent
-                                    text: taskRow.overdueTag
-                                    color: Kirigami.Theme.negativeTextColor
-                                    font.bold: true
-                                    font.pointSize: 9
-                                }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.selected = chip.modelData
                             }
                         }
-                        Label {
-                            width: parent.width
-                            text: root.dueText(taskRow.modelData)
-                            textFormat: Text.PlainText
-                            font.pointSize: 9
-                            color: taskRow.overdue ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-                            opacity: taskRow.overdue ? 1.0 : 0.75
-                            elide: Text.ElideRight
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: taskInfo
-                        cursorShape: Qt.PointingHandCursor
-                        activeFocusOnTab: true
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Ouvrir " + taskRow.modelData.title
-                        Keys.onReturnPressed: clicked(null)
-                        Keys.onSpacePressed: clicked(null)
-                        onClicked: root.run("open-task " + Qt.btoa(unescape(encodeURIComponent(JSON.stringify({id:taskRow.modelData.id, revision:taskRow.modelData.revision})))))
-                    }
-                    Rectangle {
-                        anchors.left: taskInfo.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: -6
-                        height: 1
-                        color: Kirigami.Theme.textColor
-                        opacity: 0.12
                     }
                 }
             }
+
+            ListView {
+                id: list
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6 * card.unit
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.shown()
+                // The list is read again every five seconds: stay in place.
+                property real kept: 0
+                onContentYChanged: if (moving) kept = contentY
+                onModelChanged: contentY = Math.max(0, Math.min(kept, contentHeight - height))
+
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    readonly property bool late: root.isLate(modelData)
+                    readonly property bool done: root.ticked[modelData.id] !== undefined
+                    readonly property var tint: card.dark ? modelData.colorNight : modelData.color
+                    width: ListView.view.width
+                    height: 48 * card.unit
+                    radius: 13 * card.unit
+                    opacity: done ? 0.6 : 1
+                    // An older app does not say the colours.
+                    color: tint === undefined ? card.tones.fade(card.tones.header, 0.5) : card.tones.solid(tint)
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Ouvrir " + row.modelData.title
+                        Accessible.onPressAction: root.call("open-task", row.modelData)
+                        Keys.onReturnPressed: root.call("open-task", row.modelData)
+                        onClicked: root.call("open-task", row.modelData)
+                    }
+                    Rectangle {
+                        id: circle
+                        x: 11 * card.unit
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22 * card.unit
+                        height: width
+                        radius: width / 2
+                        color: row.done ? card.tones.yellow : area.containsMouse
+                            ? card.tones.fade(card.tones.yellow, 0.6) : card.tones.background
+                        border.width: 2 * card.unit
+                        border.color: card.tones.edge
+                    }
+                    MouseArea {
+                        id: area
+                        width: 42 * card.unit
+                        height: parent.height
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: "Terminer " + row.modelData.title
+                        Accessible.onPressAction: root.finish(row.modelData)
+                        Keys.onSpacePressed: root.finish(row.modelData)
+                        onClicked: root.finish(row.modelData)
+                    }
+                    Column {
+                        anchors.left: area.right
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10 * card.unit + (row.late ? badge.width + 6 * card.unit : 0)
+                        anchors.verticalCenter: parent.verticalCenter
+                        PoulText {
+                            width: parent.width
+                            text: row.modelData.title
+                            color: card.tones.text
+                            size: 14 * card.unit
+                            weight: 750
+                            font.strikeout: row.done
+                        }
+                        PoulText {
+                            width: parent.width
+                            text: root.detail(row.modelData)
+                            color: card.tones.text
+                            size: 12 * card.unit
+                            weight: 550
+                        }
+                    }
+                    PoulText {
+                        id: badge
+                        visible: row.late
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10 * card.unit
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row.late ? root.lateText(row.modelData) : ""
+                        color: card.tones.late
+                        size: 12 * card.unit
+                        weight: 850
+                    }
+                }
+                PoulText {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    visible: list.count === 0
+                    text: root.error || "Rien à faire, profite !"
+                    color: card.tones.dim
+                    size: 14 * card.unit
+                    weight: 650
+                }
+            }
         }
-        Label { text: "Cocher termine la tâche sans ouvrir de fenêtre."; font.pointSize: 9; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }
 }

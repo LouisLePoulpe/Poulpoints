@@ -2,17 +2,17 @@
   "KPackageStructure": "Plasma/Applet",
   "KPlugin": {
     "Id": "org.poulapp.poulpoints",
-    "Name": "Poulpoints",
-    "Description": "Vos tâches Poulpoints sur le bureau",
-    "Version": "0.8.8",
+    "Name": "PoulPoints",
+    "Description": "Tes tâches sur le bureau",
+    "Version": "0.9.0",
     "License": "MIT",
     "Category": "Productivity",
-    "Icon": "view-task",
+    "Icon": "org.poulapp.poulpoints",
     "Authors": [
       {
-        "Name": "Poulapp"
+        "Name": "PoulApp"
       }
     ]
   },
-  "X-Plasma-API-Minimum-Version": "6.0"
+  "X-Plasma-API-Minimum-Version": "6.2"
 }

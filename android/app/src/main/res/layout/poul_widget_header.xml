@@ -74,7 +74,7 @@
 
     <ImageView
         android:layout_width="match_parent"
-        android:layout_height="11dp"
-        android:background="@drawable/poul_widget_waves"
+        android:layout_height="2dp"
+        android:background="@color/poul_widget_edge"
         android:importantForAccessibility="no" />
 </LinearLayout>

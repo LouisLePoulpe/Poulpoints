@@ -78,8 +78,11 @@ object WidgetTasks {
             ?.takeIf { it > 0 || task.optBoolean("hasDueTime", true) }
         // Android can reuse the view of a late task: the colour is always set,
         // or a future date would stay red (seen on a Pixel).
-        row.setTextColor(R.id.task_detail,
-            c.getColor(if (overdue != null) R.color.poul_widget_late else R.color.poul_widget_text))
+        val ink = if (overdue != null) R.color.poul_widget_late else R.color.poul_widget_text
+        // By name from Android 12: it follows the light and dark modes, while a
+        // colour read here stayed pale on a pale row until the next refresh.
+        if (Build.VERSION.SDK_INT >= 31) row.setColor(R.id.task_detail, "setTextColor", ink)
+        else row.setTextColor(R.id.task_detail, c.getColor(ink))
         row.setViewVisibility(R.id.task_overdue_label, if (overdue != null) View.VISIBLE else View.GONE)
         row.setTextViewText(R.id.task_overdue_label, when (overdue) { null -> ""; 0 -> "!"; else -> "J+$overdue" })
         row.setContentDescription(R.id.task_overdue_label, when (overdue) {
