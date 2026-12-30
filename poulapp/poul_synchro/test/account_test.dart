@@ -319,6 +319,25 @@ void main() {
       }
     });
 
+    test('erased, then back with the same address: an empty account', () async {
+      final a = await louis(), other = device();
+      await other.signIn('louis@example.com', 'mot de passe');
+      a.editOwn('plan', (r) => r.put('event', '1', {'title': 'Essai'}));
+      await a.exchangeOwn('plan');
+      await a.erase();
+      final back = device();
+      await back.signIn('louis@example.com', 'mot de passe');
+      await back.exchangeOwn('plan');
+      expect(back.signedIn, isTrue);
+      expect(back.own('plan').all('event'), isEmpty);
+      back.editOwn('plan', (r) => r.put('event', '2', {'title': 'Vrai'}));
+      await back.exchangeOwn('plan');
+      final second = device();
+      await second.signIn('louis@example.com', 'mot de passe');
+      await second.exchangeOwn('plan');
+      expect(second.own('plan').all('event').keys, ['2']);
+    });
+
     test('the data of an app: alone in its space, on every device', () async {
       final store = MemoryAccountStore();
       final a = await louis(store), b = device();
