@@ -108,6 +108,68 @@ void main() {
     expect(await seen(), isEmpty);
   });
 
+  FamilyLink dinner({
+    bool cancelled = false,
+    String title = 'Curry',
+    String id = '2026-12-30/dinner',
+  }) => FamilyLink(
+    app: PoulApp.pitance,
+    id: id,
+    title: title,
+    at: DateTime(2026, 12, 30, 19),
+    hasTime: true,
+    minutes: 60,
+    cancelled: cancelled,
+  );
+
+  test('cancelled here: gone, even if another device announces it', () async {
+    points.publishLinks(PoulApp.pitance, [dinner()]);
+    await seen();
+    plan.publishLinks(PoulApp.pitance, [dinner(title: 'Soupe')]);
+    expect(plan.links().single.title, 'Soupe');
+
+    plan.publishLinks(PoulApp.pitance, [dinner(cancelled: true)]);
+    expect(plan.links(), isEmpty);
+    // Nothing that an older version could show either.
+    final mine = plan.personal
+        .all('link')
+        .entries
+        .singleWhere((l) => l.key.contains(plan.personal.device));
+    expect(mine.value['title'], isNull);
+
+    // The other device, with the same meals as before, does not bring it back.
+    await plan.personal.sync(EurobaseStore(plan.api, plan.personal.space.id));
+    points.publishLinks(PoulApp.pitance, [dinner()]);
+    expect(await seen(), isEmpty);
+
+    plan.publishLinks(PoulApp.pitance, [dinner(title: 'Soupe')]);
+    expect(plan.links().single.title, 'Soupe');
+  });
+
+  test('what a removed installation left goes, once', () async {
+    // As the versions before this one wrote it, from an app since removed.
+    points.edit(
+      (p) => p.put('link', 'pitance|disparue|2027-01-02/lunch', {
+        'title': 'Essai',
+        'at': '2027-01-02T12:30',
+        'min': 60,
+        'done': false,
+      }),
+    );
+    expect((await seen()).single.title, 'Essai');
+    // An app that has nothing to say takes nothing away.
+    plan.publishLinks(PoulApp.pitance, const []);
+    expect(plan.links().single.title, 'Essai');
+    plan.publishLinks(PoulApp.pitance, [dinner()]);
+    expect(plan.links().single.title, 'Curry');
+
+    // Another one still in use puts its own back, and it stays.
+    points.publishLinks(PoulApp.pitance, [dinner(id: '2026-12-31/dinner')]);
+    await seen();
+    plan.publishLinks(PoulApp.pitance, [dinner()]);
+    expect(plan.links(), hasLength(2));
+  });
+
   test('without an account, nothing', () async {
     await plan.signOut();
     expect(plan.links(), isEmpty);

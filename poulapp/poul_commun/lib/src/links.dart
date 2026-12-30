@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:poul_synchro/account.dart';
 
 import 'art/poulpe.dart';
@@ -14,6 +16,7 @@ class FamilyLink {
     this.hasTime = false,
     this.minutes = 0,
     this.done = false,
+    this.cancelled = false,
   }) : at = DateTime.utc(
          at.year,
          at.month,
@@ -37,6 +40,10 @@ class FamilyLink {
   final int minutes;
   final bool done;
 
+  /// It will not happen. Said rather than left out: another installation of
+  /// the app may still announce it. Never shown.
+  final bool cancelled;
+
   @override
   bool operator ==(Object other) =>
       other is FamilyLink &&
@@ -46,20 +53,25 @@ class FamilyLink {
       other.at == at &&
       other.hasTime == hasTime &&
       other.minutes == minutes &&
-      other.done == done;
+      other.done == done &&
+      other.cancelled == cancelled;
 
   @override
-  int get hashCode => Object.hash(app, id, title, at, hasTime, minutes, done);
+  int get hashCode =>
+      Object.hash(app, id, title, at, hasTime, minutes, done, cancelled);
 
+  /// Without a title, the versions that do not know « off » show nothing.
   Map<String, Object?> get _fields => {
-    'title': title,
+    'title': cancelled ? null : title,
+    'off': cancelled ? true : null,
     'at': at.toIso8601String().substring(0, hasTime ? 16 : 10),
     'min': minutes,
     'done': done,
   };
 
   static FamilyLink? _read(PoulApp app, String id, Map<String, Object?> f) {
-    final text = f['at'], title = f['title'];
+    final text = f['at'], cancelled = f['off'] == true;
+    final title = cancelled ? '' : f['title'];
     if (text is! String || title is! String) return null;
     final at = DateTime.tryParse(text);
     if (at == null) return null;
@@ -71,12 +83,24 @@ class FamilyLink {
       hasTime: text.length > 10,
       minutes: f['min'] is int ? f['min']! as int : 0,
       done: f['done'] == true,
+      cancelled: cancelled,
     );
   }
 }
 
 extension FamilyLinks on PoulAccount {
-  static const _type = 'link';
+  static const _type = 'link', _tidied = 'link-tidied';
+
+  static int _when(Map<String, Object?>? link) => switch (link?['set']) {
+    final int at => at,
+    _ => 0,
+  };
+
+  /// The same thing of the same app, whoever announces it.
+  static (String, String)? _thing(String id) => switch (id.split('|')) {
+    [final app, _, ...final rest] when rest.isNotEmpty => (app, rest.join('|')),
+    _ => null,
+  };
 
   /// What the other apps show of [app] from now on; the rest is taken away.
   /// Nothing is sent when nothing changed.
@@ -88,43 +112,64 @@ extension FamilyLinks on PoulAccount {
     final alone = '${app.name}|${personal.device}|';
     final prefix = scope == null ? alone : '${app.name}|$scope|';
     final wanted = {for (final l in links) '$prefix${l.id}': l._fields};
-    final gone = [
-      for (final (type, id) in personal.known)
-        if (type == _type &&
-            (id.startsWith(prefix) || id.startsWith(alone)) &&
-            !wanted.containsKey(id) &&
-            personal.get(type, id) != null)
-          id,
-    ];
+    // Once: what installations that are gone left behind. Those still in use
+    // put theirs back the next time they run.
+    final tidy = wanted.isNotEmpty && personal.get(_tidied, app.name) == null;
+    final gone = <String>[];
+    final last = <(String, String), int>{};
+    for (final (type, id) in personal.known) {
+      if (type != _type || !id.startsWith('${app.name}|')) continue;
+      final there = personal.get(type, id);
+      if (there == null) continue;
+      if (_thing(id) case final thing?) {
+        last[thing] = max(last[thing] ?? 0, _when(there));
+      }
+      if ((tidy || id.startsWith(prefix) || id.startsWith(alone)) &&
+          !wanted.containsKey(id)) {
+        gone.add(id);
+      }
+    }
     wanted.removeWhere((id, fields) {
       final there = personal.get(_type, id);
       return there != null &&
           fields.entries.every((f) => there[f.key] == f.value);
     });
-    if (gone.isEmpty && wanted.isEmpty) return;
+    if (gone.isEmpty && wanted.isEmpty && !tidy) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
     edit((p) {
       for (final id in gone) {
         p.remove(_type, id);
       }
-      wanted.forEach((id, fields) => p.put(_type, id, fields));
+      // The last word, even next to a device whose clock is ahead.
+      wanted.forEach(
+        (id, fields) => p.put(_type, id, {
+          ...fields,
+          'set': max(now, (last[_thing(id)] ?? 0) + 1),
+        }),
+      );
+      if (tidy) p.put(_tidied, app.name, {'v': 1});
     });
   }
 
-  /// What the other apps published, in no particular order.
+  /// What the other apps published, in no particular order. When several
+  /// installations announce the same thing, the last one to speak is right.
   List<FamilyLink> links({PoulApp? except}) {
     if (!signedIn) return const [];
     final apps = PoulApp.values.asNameMap();
+    final latest = <(String, String), Map<String, Object?>>{};
+    for (final (type, id) in personal.known) {
+      if (type != _type) continue;
+      final thing = _thing(id), fields = personal.get(type, id);
+      if (thing == null || fields == null) continue;
+      final other = latest[thing];
+      if (other == null || _when(fields) > _when(other)) latest[thing] = fields;
+    }
     return [
-      for (final (type, id) in personal.known)
-        if (type == _type)
-          if (id.split('|') case [
-            final name,
-            _,
-            ...final rest,
-          ] when rest.isNotEmpty)
-            if (apps[name] case final app? when app != except)
-              if (personal.get(type, id) case final fields?)
-                ?FamilyLink._read(app, rest.join('|'), fields),
+      for (final MapEntry(key: (name, id), value: fields) in latest.entries)
+        if (apps[name] case final app? when app != except)
+          if (FamilyLink._read(app, id, fields) case final link?
+              when !link.cancelled)
+            link,
     ];
   }
 }
