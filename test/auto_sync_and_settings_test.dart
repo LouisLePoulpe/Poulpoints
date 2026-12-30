@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poulpoints/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sembast/sembast_memory.dart';
+import 'package:sembast/sembast_memory.dart' hide Finder;
 import 'package:poulpoints/storage/database_handle.dart';
 import 'package:poulpoints/storage/task_repository.dart';
 
@@ -38,19 +38,36 @@ void main() {
       await tester.pumpWidget(PoulpointsApp(repository: repository));
       await tester.pumpAndSettle();
 
-      expect(find.text('Paramètres'), findsOneWidget);
+      expect(find.byTooltip('Paramètres'), findsOneWidget);
       expect(find.text('Ancien serveur expérimental'), findsNothing);
-      final personal = find.widgetWithText(ListTile, 'Personnel');
-      final work = find.widgetWithText(ListTile, 'Travail');
-      final stats = find.widgetWithText(ListTile, 'Bilan');
-      expect(tester.getTopLeft(personal).dx, tester.getTopLeft(work).dx);
-      expect(tester.getTopLeft(work).dx, tester.getTopLeft(stats).dx);
+      // The tabs of the phone, on the left, as in the other apps.
+      final rail = find.byType(NavigationRail);
+      Finder tab(String label) =>
+          find.descendant(of: rail, matching: find.text(label));
+      for (final label in ['À venir', 'Projets', 'Bilan']) {
+        expect(
+          tester.getCenter(tab(label)).dx,
+          moreOrLessEquals(tester.getCenter(tab('Aujourd’hui')).dx, epsilon: 1),
+        );
+      }
+      // Every list stays within reach.
+      await tester.tap(tab('Projets'));
+      await tester.pumpAndSettle();
+      for (final list in ['Importantes', 'Terminées', 'Personnel', 'Travail']) {
+        expect(find.text(list), findsOneWidget);
+      }
+      expect(find.text('Nouveau projet'), findsOneWidget);
+      await tester.tap(find.text('Travail'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Retour'));
+      await tester.pumpAndSettle();
+      expect(find.text('Personnel'), findsOneWidget);
 
-      await tester.tap(find.text('Paramètres'));
+      await tester.tap(find.byTooltip('Paramètres'));
       await tester.pumpAndSettle();
       expect(find.text('Se connecter'), findsWidgets);
       expect(find.text('À propos'), findsOneWidget);
-      expect(find.text('Version 0.9.0 (build 30)'), findsOneWidget);
+      expect(find.text('Version 0.9.1 (build 31)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Sauvegardes'),
         110,
@@ -95,7 +112,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(PoulpointsApp(repository: repository));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Paramètres'));
+    await tester.tap(find.byTooltip('Paramètres'));
     await tester.pumpAndSettle();
     // The settings ListView builds children lazily. First scroll until the
     // target text is BUILT; calling ensureVisible() before that throws
@@ -119,7 +136,7 @@ void main() {
     expect(prefs.getString('poulpoints_default_project_v1'), 'Travail');
     await tester.tap(find.text('À venir'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ajouter une tâche'));
+    await tester.tap(find.byTooltip('Nouvelle tâche'));
     await tester.pumpAndSettle();
     final listField = find.widgetWithText(DropdownButtonFormField<String>, 'Liste');
     expect(tester.widget<DropdownButtonFormField<String>>(listField).initialValue, 'Travail');

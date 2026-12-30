@@ -21,10 +21,14 @@ object Family {
         "90de77778ee013f9a66c8fa9a64dda1b9a5c7b25e8c779b997a46fe1385d2857",
     )
 
-    /** The copy of [name] to use from this app: a trial prefers trials. */
+    /**
+     * The copy of [name] to use from this app: a trial prefers trials. The
+     * PoulPause in daily use is the « .debug » one on some phones: changing
+     * its identifier would lose the limits and the permissions.
+     */
     fun find(context: Context, name: String): String? {
         val trial = trials.any { context.packageName.endsWith(it) }
-        val candidates = if (trial) trials.map { name + it } + name else listOf(name)
+        val candidates = if (trial) trials.map { name + it } + name else listOf(name, "$name.debug")
         return candidates.firstOrNull { installed(context, it) }
     }
 

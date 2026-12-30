@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sembast/sembast_memory.dart';
+import 'package:poul_commun/poul_commun.dart';
 import 'package:poulpoints/main.dart';
 import 'package:poulpoints/storage/task_repository.dart';
 import 'package:poulpoints/storage/database_handle.dart';
@@ -44,7 +45,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(PoulpointsApp(repository: repo));
       await tester.pumpAndSettle();
-      final row = find.widgetWithText(ListTile, 'Projet test');
+      await tester.tap(find.text('Projets'));
+      await tester.pumpAndSettle();
+      final row = find.widgetWithText(PoulRow, 'Projet test');
       await tester.tap(
         find.descendant(
           of: row,

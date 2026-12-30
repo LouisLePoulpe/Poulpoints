@@ -1,7 +1,7 @@
 name: poulpoints
 description: Gestion de tâches libre et multiplateforme de Poulapp.
 publish_to: none
-version: 0.9.0+30
+version: 0.9.1+31
 
 environment:
   sdk: '>=3.13.0 <4.0.0'

@@ -38,6 +38,13 @@ class PoulName extends StatelessWidget {
   );
 }
 
+/// From this width on, every app of the family has its header on one line and
+/// its tabs on the left, whatever the device.
+const poulWideFrom = 840.0;
+
+bool isPoulWide(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= poulWideFrom;
+
 /// Top of the main screens: the octopus opens the family, then the name of
 /// the app, its actions, and what the screen shows.
 class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -85,9 +92,15 @@ class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
   double get _scale => textScale.clamp(1, 1.6);
   double get _titleHeight => 36 * _scale + (subtitle == null ? 0 : 22 * _scale);
 
+  /// The same with or without a subtitle, from one tab and one app to another.
+  double get _compactHeight => max(52, 58 * _scale);
+
+  /// Titles begin at the same place in every app, whatever its name.
+  static const _brandWidth = 248.0;
+
   @override
   Size get preferredSize => Size.fromHeight(
-    (compact ? 6 + max(52, _titleHeight) : 8 + 52 + 4 + max(48, _titleHeight)) +
+    (compact ? 6 + _compactHeight : 8 + 52 + 4 + max(48, _titleHeight)) +
         6 +
         (bottom?.preferredSize.height ?? 0) +
         headerLineWidth,
@@ -166,14 +179,22 @@ class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
                     if (compact) ...[
                       const SizedBox(height: 6),
                       SizedBox(
-                        height: max(52, _titleHeight),
+                        height: _compactHeight,
                         child: Row(
                           children: [
-                            const SizedBox(width: 10),
-                            _FamilyButton(app: app, onTap: onFamily),
-                            const SizedBox(width: 4),
-                            PoulName(app, color: c.headerInk),
-                            const SizedBox(width: 28),
+                            SizedBox(
+                              width: _brandWidth * _scale,
+                              child: Row(
+                                children: [
+                                  const SizedBox(width: 10),
+                                  _FamilyButton(app: app, onTap: onFamily),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: PoulName(app, color: c.headerInk),
+                                  ),
+                                ],
+                              ),
+                            ),
                             Expanded(
                               child: Row(
                                 children: [
@@ -316,5 +337,51 @@ class PoulNavBar extends StatelessWidget {
         destinations: destinations,
       ),
     ),
+  );
+}
+
+/// The same tabs, on the left of wide screens, see [isPoulWide].
+class PoulNavRail extends StatelessWidget {
+  const PoulNavRail({
+    super.key,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.destinations,
+    required this.child,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final List<NavigationDestination> destinations;
+
+  /// What the chosen tab shows.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: NavigationRail(
+          labelType: NavigationRailLabelType.all,
+          // Wide enough for « Aujourd’hui »: the same in every app.
+          minWidth: 96,
+          // A phone on its side is not high enough for every tab.
+          scrollable: true,
+          selectedIndex: selectedIndex,
+          onDestinationSelected: onSelected,
+          destinations: [
+            for (final d in destinations)
+              NavigationRailDestination(
+                icon: d.icon,
+                selectedIcon: d.selectedIcon,
+                label: Text(d.label),
+              ),
+          ],
+        ),
+      ),
+      const VerticalDivider(width: 1),
+      Expanded(child: child),
+    ],
   );
 }

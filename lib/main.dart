@@ -1846,42 +1846,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     );
   }
 
-  // Every navigation item shares the same icon width, left inset and
-  // selection appearance (projects used to have different indentation).
-  Widget _navigationItem({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-    bool selected = false,
-    Widget? trailing,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      // Its yellow background moves with it.
-      child: Material(
-        type: MaterialType.transparency,
-        child: ListTile(
-          dense: true,
-          minLeadingWidth: 24,
-          horizontalTitleGap: 12,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          visualDensity: const VisualDensity(vertical: 1),
-          leading: SizedBox(width: 24, child: Icon(icon, size: 23)),
-          title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: trailing,
-          selected: selected,
-          selectedTileColor: colors.secondaryContainer,
-          selectedColor: colors.onSecondaryContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          onTap: onTap,
-        ),
-      ),
-    );
-  }
-
   Widget _settingsGroup(String heading, List<Widget> items) =>
       PoulGroup(title: heading, children: items);
 
@@ -2150,7 +2114,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   static const _coming = 'Toutes';
   static const _projectsHub = 'Projets';
 
-  /// Phones: which of the four tabs shows the current view.
+  /// Which of the four tabs shows the current view.
   int get _tab => _showStats
       ? 3
       : switch (_selection) {
@@ -2158,6 +2122,29 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           _coming => 1,
           _ => 2,
         };
+
+  static const _tabs = [
+    NavigationDestination(
+      icon: Icon(Icons.check_circle_outline),
+      label: _today,
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.upcoming_outlined),
+      label: 'À venir',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.folder_outlined),
+      label: _projectsHub,
+    ),
+    NavigationDestination(icon: Icon(Icons.bar_chart_rounded), label: 'Bilan'),
+  ];
+
+  void _openTab(int index) => switch (index) {
+    0 => _select(_today),
+    1 => _select(_coming),
+    2 => _select(_projectsHub),
+    _ => _openStats(),
+  };
 
   void _select(String name) => setState(() {
     _selection = name;
@@ -2320,7 +2307,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         )
       : null;
 
-  /// « Projets »: what the side menu shows on a wide screen.
+  /// « Projets »: the lists that have no tab of their own.
   Widget _projectsPage() {
     final open = _tasks.where((t) => !t.done);
     final names = [..._projects]..sort();
@@ -2398,80 +2385,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     };
   }
 
-  /// The menu of wide screens, always visible there.
-  Widget _sideMenu() {
-    final names = [..._projects]..sort();
-    Widget item(
-      String name,
-      IconData icon, {
-      String? label,
-      Widget? trailing,
-    }) => _navigationItem(
-      icon: icon,
-      label: label ?? name,
-      trailing: trailing,
-      selected: !_showStats && !_showSettings && name == _selection,
-      onTap: () => _select(name),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: PoulAbove(
-            above: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
-                child: FilledButton.icon(
-                  onPressed: () => _openEditor(),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Ajouter une tâche'),
-                ),
-              ),
-            ],
-            child: PoulList(
-              children: [
-                item(_today, Icons.today_outlined),
-                item(_coming, Icons.upcoming_outlined, label: 'À venir'),
-                item('Importantes', Icons.star_outline_rounded),
-                item('Terminées', Icons.check_circle_outline),
-                const Divider(indent: 18, endIndent: 18, height: 16),
-                for (final name in names)
-                  item(
-                    name,
-                    Icons.folder_outlined,
-                    trailing: IconButton(
-                      tooltip: 'Supprimer ce projet',
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () => _deleteProject(name),
-                    ),
-                  ),
-                _navigationItem(
-                  icon: Icons.add_circle_outline,
-                  label: 'Nouveau projet',
-                  onTap: _createProject,
-                ),
-                const Divider(indent: 18, endIndent: 18, height: 16),
-                _navigationItem(
-                  icon: Icons.bar_chart_rounded,
-                  label: 'Bilan',
-                  selected: _showStats && !_showSettings,
-                  onTap: _openStats,
-                ),
-              ],
-            ),
-          ),
-        ),
-        _navigationItem(
-          icon: Icons.settings_outlined,
-          label: 'Paramètres',
-          selected: _showSettings,
-          onTap: _openSettings,
-        ),
-        const SizedBox(height: 12),
-      ],
-    );
-  }
-
   PreferredSizeWidget _header({required bool isWide}) => PoulHeader(
     app: PoulApp.points,
     title: _title,
@@ -2491,7 +2404,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       ),
       null => null,
     },
-    trailing: _canGoUp && !isWide
+    trailing: _canGoUp
         ? IconButton(
             tooltip: 'Retour',
             icon: Icon(_searching ? Icons.close : Icons.arrow_back),
@@ -2508,7 +2421,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             _search = '';
           }),
         ),
-      if (_loaded && !isWide)
+      if (_loaded)
         IconButton(
           tooltip: 'Paramètres',
           icon: const Icon(Icons.settings_outlined),
@@ -2519,7 +2432,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.sizeOf(context).width >= 850;
+    final isWide = isPoulWide(context);
     if (!_loaded) {
       return PoulScaffold(
         appBar: _header(isWide: isWide),
@@ -2607,7 +2520,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           );
 
     return PopScope(
-      canPop: isWide || !_canGoUp,
+      canPop: !_canGoUp,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _goUp();
       },
@@ -2622,58 +2535,37 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
                   if (_saveError != null || _syncing) ?state,
                   PoulNavBar(
                     selectedIndex: _tab,
-                    onSelected: (i) => switch (i) {
-                      0 => _select(_today),
-                      1 => _select(_coming),
-                      2 => _select(_projectsHub),
-                      _ => _openStats(),
-                    },
-                    destinations: const [
-                      NavigationDestination(
-                        icon: Icon(Icons.check_circle_outline),
-                        label: _today,
-                      ),
-                      NavigationDestination(
-                        icon: Icon(Icons.upcoming_outlined),
-                        label: 'À venir',
-                      ),
-                      NavigationDestination(
-                        icon: Icon(Icons.folder_outlined),
-                        label: _projectsHub,
-                      ),
-                      NavigationDestination(
-                        icon: Icon(Icons.bar_chart_rounded),
-                        label: 'Bilan',
-                      ),
-                    ],
+                    onSelected: _openTab,
+                    destinations: _tabs,
                   ),
                 ],
               ),
         body: AbsorbPointer(
           absorbing: _syncing,
-          child: Row(
-            children: [
-              if (isWide)
-                SizedBox(
-                  width: 280,
-                  child: SafeArea(top: false, child: _sideMenu()),
-                ),
-              if (isWide) const VerticalDivider(width: 1),
-              Expanded(
-                child: SafeArea(top: false, bottom: isWide, child: content),
-              ),
-              if (isWide &&
-                  _selectedTask != null &&
-                  !_showStats &&
-                  !_showSettings) ...[
-                const VerticalDivider(width: 1),
-                SizedBox(
-                  width: 360,
-                  child: SafeArea(top: false, child: _details(_selectedTask!)),
-                ),
-              ],
-            ],
-          ),
+          child: isWide
+              ? PoulNavRail(
+                  selectedIndex: _tab,
+                  onSelected: _openTab,
+                  destinations: _tabs,
+                  child: Row(
+                    children: [
+                      Expanded(child: SafeArea(top: false, child: content)),
+                      if (_selectedTask != null &&
+                          !_showStats &&
+                          !_showSettings) ...[
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                          width: 360,
+                          child: SafeArea(
+                            top: false,
+                            child: _details(_selectedTask!),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                )
+              : SafeArea(top: false, bottom: false, child: content),
         ),
         floatingActionButton: _showSettings
             ? null

@@ -1,21 +1,50 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'art/poulpe.dart';
 
-/// The other apps of the family on this phone. Only Android can tell; on a
-/// computer, nothing is said to be installed.
+/// The other apps of the family on this device. Accounts and items go from one
+/// to another on Android only; on a Linux computer, they open each other.
 class PoulFamily {
-  const PoulFamily([this._channel = const MethodChannel('fr.poulapp/family')]);
+  const PoulFamily([
+    this._channel = const MethodChannel('fr.poulapp/family'),
+    this._launchers,
+  ]);
 
   final MethodChannel _channel;
+
+  /// Where outils/pc/installer.sh puts the launchers on a computer.
+  final String? _launchers;
+
+  File? _launcher(PoulApp app) {
+    final folder =
+        _launchers ??
+        switch (Platform.environment['HOME']) {
+          final home? => '$home/.local/bin',
+          null => null,
+        };
+    final command = app.command;
+    if (folder == null || command == null) return null;
+    final file = File('$folder/$command');
+    return file.existsSync() ? file : null;
+  }
+
+  static bool get onComputer =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
 
   static bool get _supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<Set<PoulApp>> installed() async {
+    if (onComputer) {
+      return {
+        for (final app in PoulApp.values)
+          if (_launcher(app) != null) app,
+      };
+    }
     if (!_supported) return const {};
     try {
       final names = await _channel.invokeListMethod<String>('installed', {
@@ -34,6 +63,20 @@ class PoulFamily {
 
   /// Opens [app], on [item] when it knows how to show it.
   Future<bool> open(PoulApp app, {String? item}) async {
+    if (onComputer) {
+      final launcher = _launcher(app);
+      if (launcher == null) return false;
+      try {
+        await Process.start(
+          launcher.path,
+          const [],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      } on ProcessException {
+        return false;
+      }
+    }
     if (!_supported || app.packageName == null) return false;
     try {
       return await _channel.invokeMethod<bool>('open', {

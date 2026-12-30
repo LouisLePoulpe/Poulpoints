@@ -115,6 +115,8 @@ class _FamilyPageState extends State<FamilyPage> {
                             ? widget.notes[app] ?? app.purpose
                             : app.packageName == null
                             ? app.purpose
+                            : app.command == null && PoulFamily.onComputer
+                            ? 'Sur le téléphone'
                             : 'Pas installée',
                         onTap: () => _open(app, here),
                       );

@@ -7,14 +7,14 @@ import 'poulpe_art.g.dart';
 
 /// The apps of the family. One octopus, one head each.
 enum PoulApp {
-  plan('Plan', 'org.poulapp.poulplan', 'Mon agenda'),
-  points('Points', 'org.poulapp.poulpoints', 'Mes tâches'),
-  pitance('Pitance', 'fr.poulpitance.app', 'Repas et courses'),
-  pecule('Pécule', 'fr.louislepoulpe.mescomptes', 'Mes comptes'),
+  plan('Plan', 'org.poulapp.poulplan', 'Mon agenda', 'poulplan'),
+  points('Points', 'org.poulapp.poulpoints', 'Mes tâches', 'poulpoints'),
+  pitance('Pitance', 'fr.poulpitance.app', 'Repas et courses', 'poulpitance'),
+  pecule('Pécule', 'fr.louislepoulpe.mescomptes', 'Mes comptes', 'poulpecule'),
   pause('Pause', 'fr.louis.focus', 'Mes limites'),
   picto('Picto', null, 'Créer un logo');
 
-  const PoulApp(this.suffix, this.packageName, this.purpose);
+  const PoulApp(this.suffix, this.packageName, this.purpose, [this.command]);
 
   /// Name after « Poul ».
   final String suffix;
@@ -22,6 +22,9 @@ enum PoulApp {
   /// Android identifier; null when the app is not one to open.
   final String? packageName;
   final String purpose;
+
+  /// Its launcher on a computer; null when it is for phones only.
+  final String? command;
 
   String get label => 'Poul$suffix';
 }

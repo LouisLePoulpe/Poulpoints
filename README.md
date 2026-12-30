@@ -12,7 +12,7 @@ Tâches et sous-tâches, projets, priorités, échéances datées et horaires, l
 
 La suppression d’un projet transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
 
-## Version 0.9.0
+## Version 0.9.1
 
 Nouvel habillage PoulApp, commun à toute la famille : en-tête avec une ligne où ce qui défile s’envole et atterrit, poulpe à la coche, quatre onglets en bas de l’écran (Aujourd’hui, À venir, Projets, Bilan) à la place du menu, lignes à la couleur du projet, icône et widget Android refaits, thème sombre assorti. Sur grand écran, le menu de gauche reste. « Aujourd’hui » montre ce qui est en retard, la journée, demain, puis ce qui a été terminé dans la journée ; une tâche créée depuis cet écran est prévue pour aujourd’hui. Une tâche sans heure n’est plus « en retard » le jour même, seulement le lendemain.
 
