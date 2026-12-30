@@ -4,15 +4,14 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <application
-        android:label="Poulpoints"
+        android:label="@string/app_name"
         android:allowBackup="false"
         android:name="${applicationName}"
-        android:icon="@drawable/poulpoints_logo">
+        android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
@@ -33,7 +32,7 @@
         <activity android:name=".WidgetConfigurationActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.Dialog.Alert" />
         <service android:name=".WidgetTasksService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver android:name=".WidgetActionReceiver" android:exported="false" />
-        <receiver android:name=".PoulpointsWidget" android:exported="false" android:label="Poulpoints">
+        <receiver android:name=".PoulpointsWidget" android:exported="false" android:label="@string/app_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/poulpoints_widget_info"/>
         </receiver>

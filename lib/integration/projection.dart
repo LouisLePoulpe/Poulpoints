@@ -1,3 +1,5 @@
+import 'package:poul_commun/poul_commun.dart';
+
 import '../models.dart';
 import '../wall_time.dart';
 
@@ -33,6 +35,8 @@ Map<String, dynamic> projectTasks(List<Task> tasks) {
       'id': t.id,
       'title': t.title,
       'list': t.list,
+      'color': PoulColors.light.tint(PoulSubjects.of(t.list)).toARGB32(),
+      'colorNight': PoulColors.dark.tint(PoulSubjects.of(t.list)).toARGB32(),
       'revision': t.updatedAt.toString(),
       'due': due == null ? null : wallToEpochMs(due),
       'dueLocal': due == null ? null : wallToIso(due),

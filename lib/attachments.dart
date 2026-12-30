@@ -10,7 +10,11 @@ class Attachments extends StatefulWidget {
     required this.cloud,
     required this.synchronize,
     required this.done,
+    this.available = true,
   });
+
+  /// Not yet with a PoulApp account.
+  final bool available;
   final String taskId;
   final SupabaseCloud? cloud;
   final Future<void> Function() synchronize;
@@ -117,7 +121,11 @@ class _AttachmentsState extends State<Attachments> {
       const SizedBox(height: 16),
       Text('Pièces jointes', style: Theme.of(context).textTheme.titleMedium),
       if (widget.cloud?.signedIn != true)
-        const Text('Connectez-vous au cloud pour joindre des fichiers.')
+        Text(
+          widget.available
+              ? 'Connectez-vous au cloud pour joindre des fichiers.'
+              : 'Bientôt disponibles avec ton compte PoulApp.',
+        )
       else if (widget.done)
         const Text(
           'Les copies cloud sont supprimées après synchronisation de la tâche terminée.',

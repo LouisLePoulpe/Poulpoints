@@ -22,7 +22,7 @@ class DemoRepository extends TaskRepository {
 }
 void main(){
  debugDisableShadows=false;
- testWidgets('Capture real Poulpoints interface using demonstration tasks',(tester) async {
+ testWidgets('Capture real PoulPoints interface using demonstration tasks',(tester) async {
   SharedPreferences.setMockInitialValues({});
   await tester.runAsync(() async {
   final font=File(Platform.environment['POULPOINTS_SCREENSHOT_FONT']!);
@@ -32,7 +32,6 @@ void main(){
   tester.view.physicalSize=const Size(1080,1920);tester.view.devicePixelRatio=2.75;
   final repository=DemoRepository(DatabaseHandle(await newDatabaseFactoryMemory().openDatabase('demo')));
   await tester.pumpWidget(PoulpointsApp(repository:repository));await tester.pumpAndSettle();
-  await tester.runAsync(() => precacheImage(const AssetImage('assets/poulpoints_logo.png'), tester.element(find.byType(MaterialApp))));await tester.pumpAndSettle();
   await expectLater(find.byType(MaterialApp),matchesGoldenFile('../../fastlane/metadata/android/fr-FR/images/phoneScreenshots/01-taches.png'));
   await tester.tap(find.text('Préparer le week-end'));await tester.pumpAndSettle();
   await expectLater(find.byType(MaterialApp),matchesGoldenFile('../../fastlane/metadata/android/fr-FR/images/phoneScreenshots/02-details.png'));

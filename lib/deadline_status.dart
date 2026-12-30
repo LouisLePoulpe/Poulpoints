@@ -1,11 +1,17 @@
 import 'models.dart';
 import 'wall_time.dart';
 
-/// A date-only deadline is due at 00:00 local time on its specified day.
+/// A task for a day, without a time, is only late once that day is over.
 /// Completed tasks are never displayed as overdue. Deadlines are wall-clock
 /// times: 09:00 stays 09:00 whatever the device's time zone.
-bool isTaskOverdue(Task task, DateTime now) =>
-    !task.done && task.dueDate != null && task.dueDate!.isBefore(asWall(now));
+bool isTaskOverdue(Task task, DateTime now) {
+  final due = task.dueDate;
+  if (task.done || due == null) return false;
+  final wall = asWall(now);
+  return due.isBefore(
+    task.hasDueTime ? wall : DateTime.utc(wall.year, wall.month, wall.day),
+  );
+}
 
 /// Calendar-day difference (not elapsed 24-hour periods, which vary with DST).
 /// On the due date itself, a passed deadline simply reads "En retard".

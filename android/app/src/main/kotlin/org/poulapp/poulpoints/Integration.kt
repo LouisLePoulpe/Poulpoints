@@ -188,7 +188,7 @@ class ReminderReceiver : BroadcastReceiver() {
             Integration.channel(c)
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c,"tasks") else Notification.Builder(c)
             val notification = builder.setSmallIcon(R.drawable.ic_notification).setContentTitle(task.getString("title"))
-                .setContentText("Poulpoints · ${task.getString("list")}").setAutoCancel(true)
+                .setContentText(task.getString("list")).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(Integration.open(c))
                 .addAction(Notification.Action.Builder(null,"Terminer",Integration.open(c,"complete",task)).build())
                 .addAction(Notification.Action.Builder(null,"Dans 10 minutes",Integration.open(c,"snooze",task)).build()).build()
@@ -218,22 +218,20 @@ class PoulpointsWidget : AppWidgetProvider() {
             }
         }
         fun render(c: Context, widget: Int): RemoteViews {
-            val manager = AppWidgetManager.getInstance(c)
             val tasks = Integration.snapshot(c).getJSONArray("tasks")
                 val filter = Integration.prefs(c).getString("widget-list-$widget", "")!!
                 val selected = JSONArray()
                 for (n in 0 until tasks.length()) { val task = tasks.getJSONObject(n); if (filter.isEmpty() || task.getString("list") == filter) selected.put(task) }
 
-                val options = manager.getAppWidgetOptions(widget)
-                val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
                 val views = RemoteViews(c.packageName,R.layout.poulpoints_widget)
-                views.setTextViewTextSize(R.id.widget_title, android.util.TypedValue.COMPLEX_UNIT_SP, if(width < 180) 12f else 17f)
-                views.setOnClickPendingIntent(R.id.widget_title,Integration.open(c))
+                views.setOnClickPendingIntent(R.id.widget_header,Integration.open(c))
+                views.setOnClickPendingIntent(R.id.widget_open,Integration.open(c))
                 views.setOnClickPendingIntent(R.id.widget_add,Integration.open(c,"new"))
-                views.setTextViewText(R.id.widget_status,if(selected.length()==0) "Aucune tâche · ouvrir Poulpoints" else "${selected.length()} tâche(s) · ${if(filter.isEmpty()) "Toutes" else filter}")
+                val count = when (selected.length()) { 0 -> "Rien à faire"; 1 -> "1 tâche à faire"; else -> "${selected.length()} tâches à faire" }
+                views.setTextViewText(R.id.widget_subtitle,if(filter.isEmpty()) count else "$filter, ${count.replaceFirstChar { it.lowercase() }}")
                 val error = Integration.prefs(c).getString("widgetError",null)
-                if (error != null) views.setTextViewText(R.id.widget_status,error)
-                else if (Integration.hasCompletions(c)) views.setTextViewText(R.id.widget_status,"Enregistrement…")
+                if (error != null) views.setTextViewText(R.id.widget_subtitle,error)
+                else if (Integration.hasCompletions(c)) views.setTextViewText(R.id.widget_subtitle,"Enregistrement…")
                 views.setPendingIntentTemplate(R.id.widget_tasks, WidgetTasks.template(c, widget))
                 if (Build.VERSION.SDK_INT >= 31) {
                     val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)

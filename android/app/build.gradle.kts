@@ -6,6 +6,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// `ORG_GRADLE_PROJECT_essai=1 flutter build apk …`: a copy to try next to the
+// real app, with its own data.
+val trial = providers.gradleProperty("essai").isPresent
+
 val signingPath = System.getenv("POULPOINTS_SIGNING_PROPERTIES")
 val signingProperties = Properties()
 if (signingPath != null) {
@@ -24,6 +28,7 @@ android {
             keyPassword = signingProperties.getProperty("keyPassword")
         }
     }
+    buildFeatures { resValues = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "org.poulapp.poulpoints"
     compileSdk = flutter.compileSdkVersion
@@ -47,6 +52,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        resValue("string", "app_name", if (trial) "PoulPoints essai" else "PoulPoints")
+        if (trial) applicationIdSuffix = ".essai"
     }
 
     buildTypes {

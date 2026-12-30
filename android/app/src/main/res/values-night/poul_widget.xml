@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Posé par PoulApp/outils/widget.py : à modifier là-bas. -->
+<resources>
+    <color name="poul_widget_background">#101935</color>
+    <color name="poul_widget_edge">#54B9FF</color>
+    <color name="poul_widget_header">#0A2F6B</color>
+    <color name="poul_widget_header_ink">#FFFFFF</color>
+    <color name="poul_widget_text">#F2F7FF</color>
+    <color name="poul_widget_dim">#B4C3E3</color>
+    <color name="poul_widget_line">#2C3A63</color>
+    <color name="poul_widget_late">#FF9D94</color>
+</resources>

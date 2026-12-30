@@ -4,9 +4,13 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.view.View
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import android.os.Build
@@ -39,34 +43,48 @@ object WidgetTasks {
         }
         return (epochDay(nowMillis) - epochDay(dueMillis)).toInt().coerceAtLeast(0)
     }
+    /** « aujourd’hui 16:30 », « demain », « mar. 5 janv. ». */
+    internal fun dayText(due: Long, hasTime: Boolean, now: Long = System.currentTimeMillis()): String {
+        val day = Calendar.getInstance().apply { timeInMillis = now }
+        fun isDay(shift: Int): Boolean {
+            val other = (day.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, shift) }
+            val wanted = Calendar.getInstance().apply { timeInMillis = due }
+            return other.get(Calendar.YEAR) == wanted.get(Calendar.YEAR) &&
+                other.get(Calendar.DAY_OF_YEAR) == wanted.get(Calendar.DAY_OF_YEAR)
+        }
+        val text = when {
+            isDay(0) -> "aujourd’hui"
+            isDay(1) -> "demain"
+            isDay(-1) -> "hier"
+            else -> SimpleDateFormat("EEE d MMM", Locale.FRENCH).format(Date(due))
+        }
+        return if (hasTime) text + " " + SimpleDateFormat("HH:mm", Locale.FRENCH).format(Date(due)) else text
+    }
     fun row(c: Context, task: JSONObject): RemoteViews {
         val row = RemoteViews(c.packageName, R.layout.poulpoints_widget_row)
         row.setTextViewText(R.id.task_title, task.getString("title"))
         // Wall-clock deadline read in the current zone: 09:00 stays 09:00 abroad.
         val dueMillis = Integration.dueMillis(task)
-        val due = if (dueMillis == null) "" else " · " +
-            (if (task.optBoolean("hasDueTime", true))
-                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-             else java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT))
-                .format(java.util.Date(dueMillis))
-        row.setTextViewText(R.id.task_detail, task.getString("list") + due)
-        val overdue = if (dueMillis == null) null else overdueDays(dueMillis, System.currentTimeMillis())
-        if (overdue != null) {
-            row.setViewVisibility(R.id.task_overdue_bar, View.VISIBLE)
-            row.setViewVisibility(R.id.task_overdue_label, View.VISIBLE)
-            row.setTextViewText(R.id.task_overdue_label, if (overdue == 0) "!" else "J+$overdue")
-            row.setTextColor(R.id.task_detail, c.getColor(R.color.widget_overdue))
-            row.setContentDescription(R.id.task_overdue_label, if (overdue == 0) "En retard" else "En retard de $overdue jour(s)")
-        } else {
-            // Android peut réutiliser une RemoteViews d'une tâche en retard.
-            // Réinitialiser explicitement la couleur pour ne pas laisser la date
-            // d'une tâche future affichée en rouge (bug constaté sur Pixel).
-            row.setTextColor(R.id.task_detail, c.getColor(R.color.widget_secondary))
-            row.setViewVisibility(R.id.task_overdue_bar, View.GONE)
-            row.setViewVisibility(R.id.task_overdue_label, View.GONE)
-            row.setTextViewText(R.id.task_overdue_label, "")
-            row.setContentDescription(R.id.task_overdue_label, "")
+        row.setTextViewText(R.id.task_detail, task.getString("list") +
+            (dueMillis?.let { ", " + dayText(it, task.optBoolean("hasDueTime", true)) } ?: ""))
+        if (Build.VERSION.SDK_INT >= 31 && task.has("color")) {
+            // The colour of the project, as in the app.
+            row.setColorStateList(R.id.task_box, "setBackgroundTintList",
+                ColorStateList.valueOf(task.getLong("color").toInt()),
+                ColorStateList.valueOf(task.getLong("colorNight").toInt()))
         }
+        val overdue = if (dueMillis == null) null else overdueDays(dueMillis, System.currentTimeMillis())
+            // For a day, without a time: late only once that day is over.
+            ?.takeIf { it > 0 || task.optBoolean("hasDueTime", true) }
+        // Android can reuse the view of a late task: the colour is always set,
+        // or a future date would stay red (seen on a Pixel).
+        row.setTextColor(R.id.task_detail,
+            c.getColor(if (overdue != null) R.color.poul_widget_late else R.color.poul_widget_text))
+        row.setViewVisibility(R.id.task_overdue_label, if (overdue != null) View.VISIBLE else View.GONE)
+        row.setTextViewText(R.id.task_overdue_label, when (overdue) { null -> ""; 0 -> "!"; else -> "J+$overdue" })
+        row.setContentDescription(R.id.task_overdue_label, when (overdue) {
+            null -> ""; 0 -> "En retard"; else -> "En retard de $overdue jour(s)"
+        })
         row.setOnClickFillInIntent(R.id.task_done, Intent().putExtra("operation", "complete")
             .putExtra("id", task.getString("id"))
             .putExtra("revision", task.getString("revision")))

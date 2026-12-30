@@ -106,7 +106,10 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(PoulpointsApp(repository: repository));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Nouvelle tâche'));
+      // From « Aujourd’hui », the date would already be filled in.
+      await tester.tap(find.text('À venir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Nouvelle tâche'));
       await tester.pumpAndSettle();
       Finder field(String label) => find.widgetWithText(TextFormField, label);
       Future<void> reveal(Finder finder) async {
@@ -204,7 +207,7 @@ void main() {
       await tester.pumpWidget(PoulpointsApp(repository: repository));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Nouvelle tâche'));
+      await tester.tap(find.byTooltip('Nouvelle tâche'));
       await tester.pumpAndSettle();
       expect(find.byType(TaskEditor), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
@@ -260,7 +263,7 @@ void main() {
     repository.failSave = true;
     await tester.pumpWidget(PoulpointsApp(repository: repository));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nouvelle tâche'));
+    await tester.tap(find.byTooltip('Nouvelle tâche'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Que faut-il faire ?'),

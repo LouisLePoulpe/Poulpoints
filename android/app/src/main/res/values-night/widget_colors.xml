@@ -1,7 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_background">#17212B</color>
-    <color name="widget_text">#E6EDF5</color>
-    <color name="widget_secondary">#B6C5D4</color>
-    <color name="widget_accent">#9CC8FF</color>
-    <color name="widget_overdue">#D32F2F</color>
+    <color name="task_box">#1D2A52</color>
+    <color name="preview_home">#0F4C58</color>
+    <color name="preview_work">#383076</color>
+    <color name="preview_personal">#5D2C58</color>
 </resources>

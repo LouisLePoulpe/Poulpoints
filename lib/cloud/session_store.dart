@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'prepare_vault_stub.dart'
     if (dart.library.io) 'prepare_vault_native.dart';
 

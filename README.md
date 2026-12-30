@@ -1,16 +1,24 @@
-# Poulpoints 🐙
+# PoulPoints 🐙
 
-Gestionnaire de tâches libre de la gamme Poulapp, développé en Flutter.
+Gestionnaire de tâches libre de la gamme PoulApp, développé en Flutter.
 
 ## Plateformes
 
-Android et Linux/Bazzite KDE sont testés. Windows, Web et notifications Web restent en attente. Le cloud est facultatif ; les tâches restent utilisables hors ligne. Le serveur Poulapp actuel est privé et sur invitation : la publication du code n’ouvre pas automatiquement les inscriptions.
+Android et Linux/Bazzite KDE sont testés. Windows, Web et notifications Web restent en attente. Le cloud est facultatif ; les tâches restent utilisables hors ligne. Le serveur PoulApp actuel est privé et sur invitation : la publication du code n’ouvre pas automatiquement les inscriptions.
 
 ## Fonctionnalités
 
 Tâches et sous-tâches, projets, priorités, échéances datées et horaires, lieux, notes, étiquettes, recherche, récurrences personnalisées, rappels multiples et report. Widgets Android et KDE : toucher le titre ouvre la tâche ; cocher la case la termine sans ouvrir la fenêtre. Synchronisation en arrière-plan. Résolution manuelle des conflits cloud. Calendrier français, lundi ou dimanche au choix ; thèmes clair et sombre.
 
 La suppression d’un projet transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
+
+## Version 0.9.0
+
+Nouvel habillage PoulApp, commun à toute la famille : en-tête à vagues, poulpe à la coche, quatre onglets en bas de l’écran (Aujourd’hui, À venir, Projets, Bilan) à la place du menu, lignes à la couleur du projet, icône et widget Android refaits, thème sombre assorti. Sur grand écran, le menu de gauche reste. « Aujourd’hui » montre ce qui est en retard, la journée, demain, puis ce qui a été terminé dans la journée ; une tâche créée depuis cet écran est prévue pour aujourd’hui. Une tâche sans heure n’est plus « en retard » le jour même, seulement le lendemain.
+
+Avec `--dart-define=POUL_URL=… --dart-define=POUL_KEY=eb_pk_…`, l’application propose le compte PoulApp, le même dans toute la famille : les tâches sont chiffrées sur l’appareil avant de partir. Deux changements différents d’une même tâche s’ajoutent, une tâche modifiée ici et supprimée ailleurs est gardée, et si la même chose a changé des deux côtés, l’application demande. Les pièces jointes n’existent pas encore avec ce compte. Sans ces réglages, rien ne change : le cloud Supabase fonctionne comme avant.
+
+`ORG_GRADLE_PROJECT_essai=1` construit « PoulPoints essai », qui s’installe à côté de l’application avec ses propres données. Le code partagé vit dans `poulapp/` et ne se modifie que dans le dossier commun PoulApp. Application Android : versionCode 30.
 
 ## Version 0.8.8
 
@@ -56,4 +64,4 @@ Un serveur compatible Supabase peut être configuré dans l’application. Les m
 
 ## Licence
 
-Code Poulpoints sous MIT, voir LICENSE. Les dépendances conservent leurs licences propres. Le logo officiel est conservé. Poulpoints n’est pas encore distribué par F-Droid ; les fichiers présents préparent sa candidature.
+Code PoulPoints sous MIT, voir LICENSE. Les dépendances conservent leurs licences propres. Le logo officiel est conservé. PoulPoints n’est pas encore distribué par F-Droid ; les fichiers présents préparent sa candidature.

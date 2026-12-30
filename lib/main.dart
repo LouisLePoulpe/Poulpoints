@@ -1,15 +1,20 @@
 import 'attachments.dart';
 import 'calendar_localizations.dart';
+
 import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:convert';
 import 'dart:async';
 
+import 'cloud/poul_cloud.dart';
 import 'cloud/supabase_cloud.dart';
 import 'cloud/cloud_login_dialog.dart';
 import 'cloud/cloud_sync.dart';
 import 'cloud/session_store.dart';
+import 'cloud/task_cloud.dart';
 
 import 'task_editor.dart';
+import 'task_sections.dart';
 import 'task_actions.dart'
     show cleanSubtaskTitle, moveOccurrence, moveSubtask, renameSubtask;
 import 'models.dart';
@@ -26,8 +31,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/material.dart';
+import 'package:poul_commun/poul_commun.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Conservative network retry: at most one periodic check per minute while
@@ -40,12 +47,34 @@ Duration cloudRetryDelay(int failures) {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerPoulLicenses();
+  IntegrationRuntime.instance.account = await _openAccount();
   await IntegrationRuntime.instance.start();
   runApp(const PoulpointsApp());
 }
 
+/// Null without a server, in a browser, or when something is wrong: the tasks
+/// never wait for the account.
+Future<PoulAccount?> _openAccount() async {
+  if (kIsWeb || !PoulServer.known) return null;
+  try {
+    return openPoulAccount(await getApplicationSupportDirectory());
+  } catch (error, stack) {
+    debugPrint('PoulApp account: $error\n$stack');
+    return null;
+  }
+}
+
 class PoulpointsApp extends StatefulWidget {
-  const PoulpointsApp({super.key, this.repository, this.integrationBridge});
+  const PoulpointsApp({
+    super.key,
+    this.repository,
+    this.integrationBridge,
+    this.account,
+  });
+
+  /// For the tests; otherwise the one opened by [main].
+  final PoulAccount? account;
   final TaskRepository? repository;
   final PlatformBridge? integrationBridge;
   @override
@@ -73,7 +102,7 @@ class _PoulpointsAppState extends State<PoulpointsApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Poulpoints',
+    title: 'PoulPoints',
     locale: const Locale('fr'),
     supportedLocales: const [Locale('fr')],
     localizationsDelegates: [
@@ -82,39 +111,18 @@ class _PoulpointsAppState extends State<PoulpointsApp> {
     ],
     debugShowCheckedModeBanner: false,
     themeMode: themeMode,
-    theme: _theme(Brightness.light),
-    darkTheme: _theme(Brightness.dark),
+    theme: poulTheme(Brightness.light),
+    darkTheme: poulTheme(Brightness.dark),
     home: TasksPage(
       repository: widget.repository,
       integrationBridge: widget.integrationBridge,
+      account: widget.account ?? IntegrationRuntime.instance.account,
       monday: monday,
       onFirstDayChanged: changeFirstDay,
       themeMode: themeMode,
       onThemeModeChanged: (mode) => setState(() => themeMode = mode),
     ),
   );
-
-  ThemeData _theme(Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0878F9),
-      brightness: brightness,
-    );
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: brightness == Brightness.light
-          ? const Color(0xFFF5F8FC)
-          : const Color(0xFF101A28),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        color: scheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-    );
-  }
 }
 
 class TasksPage extends StatefulWidget {
@@ -122,6 +130,7 @@ class TasksPage extends StatefulWidget {
     super.key,
     this.repository,
     this.integrationBridge,
+    this.account,
     this.monday = true,
     this.onFirstDayChanged,
     required this.themeMode,
@@ -129,6 +138,7 @@ class TasksPage extends StatefulWidget {
   });
   final TaskRepository? repository;
   final PlatformBridge? integrationBridge;
+  final PoulAccount? account;
   final bool monday;
   final ValueChanged<bool>? onFirstDayChanged;
   final ThemeMode themeMode;
@@ -140,12 +150,16 @@ class TasksPage extends StatefulWidget {
 class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   static const _cloudUrlKey = 'poulpoints_supabase_url_v1';
   static const _cloudPublicKeyKey = 'poulpoints_supabase_public_key_v1';
-  SupabaseCloud? _cloud;
+  TaskCloud? _cloud;
+  final _accountEvents = <StreamSubscription<Object?>>[];
   final SessionStore _sessionStore = SecureSessionStore();
   Timer? _cloudTimer;
   Timer? _cloudPeriodicTimer;
   bool _cloudSyncing = false;
   bool _cloudReadyForAuto = false;
+
+  /// The same thing was changed on two devices: only the person can choose.
+  bool _cloudChoice = false;
   bool _cloudInForeground = true;
   bool get _desktopResident =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
@@ -170,7 +184,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   Task? _selectedTask;
   bool _showStats = false;
   bool _showSettings = false;
-  String _selection = 'Toutes';
+  String _selection = _today;
+  bool _searching = false;
   String _search = '';
   bool _loaded = false;
   late final _bridge = widget.integrationBridge ?? PlatformBridge();
@@ -187,17 +202,16 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     }
     var succeeded = true;
     final data = projectTasks(snapshot.tasks);
-    _bridgeWrites = _bridgeWrites.then((_) => _bridge.publish(data)).catchError((
-      Object error,
-    ) {
-      succeeded = false;
-      if (mounted) {
-        setState(
-          () => _integrationStatus =
-              'Actualisation des rappels/widgets impossible. Réessayez depuis les paramètres.',
-        );
-      }
-    });
+    _bridgeWrites = _bridgeWrites.then((_) => _bridge.publish(data)).catchError(
+      (Object error) {
+        succeeded = false;
+        if (mounted) {
+          setState(
+            () => _integrationStatus = 'Actualisation des rappels/widgets impossible. Réessayez depuis les paramètres.',
+          );
+        }
+      },
+    );
     await _bridgeWrites;
     return succeeded;
   }
@@ -279,12 +293,12 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       }
     } catch (_) {
       await _bridge.reportWidgetError(
-        'Validation en attente. Ouvrez Poulpoints pour vérifier vos données.',
+        'Validation en attente. Ouvrez PoulPoints pour vérifier vos données.',
       );
       if (mounted) {
         setState(
           () => _integrationStatus =
-              'Lecture des actions du widget impossible. Relancez Poulpoints.',
+              'Lecture des actions du widget impossible. Relancez PoulPoints.',
         );
       }
     } finally {
@@ -336,6 +350,10 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     _bridgeTimer?.cancel();
     _cloudPeriodicTimer?.cancel();
     _cloud?.dispose();
+    for (final events in _accountEvents) {
+      events.cancel();
+    }
+    widget.account?.beforeLeaving.remove(_beforeLeaving);
     if (widget.repository == null) {
       if (IntegrationRuntime.instance.shared) {
         IntegrationRuntime.instance.uiProcessor = null;
@@ -389,6 +407,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         (_) => _readWidgetCommands(),
       );
     }
+    if (widget.account case final account?) _followAccount(account);
     _load();
   }
 
@@ -396,6 +415,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _cloudInForeground = true;
+      widget.account?.start();
       if (_loaded && _cloud == null) unawaited(_restoreCloudSession());
       _readWidgetCommands();
       _scheduleCloudSync(delay: const Duration(milliseconds: 600));
@@ -405,7 +425,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       _cloudInForeground = false;
       // Keep a durable network attempt when the user leaves before debounce.
       unawaited(_bridge.scheduleSync().catchError((Object _) {}));
-      if (!_desktopResident) _cloudTimer?.cancel();
+      if (!_desktopResident) {
+        _cloudTimer?.cancel();
+        // Nothing goes out while the app is not on screen.
+        unawaited(widget.account?.stop());
+      }
     }
   }
 
@@ -469,7 +493,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       if (mounted) {
         setState(
           () => _loadError =
-              'Chargement impossible. Vos données ne seront pas remplacées. Fermez toute autre fenêtre Poulpoints puis réessayez. Détail : $error',
+              'Chargement impossible. Vos données ne seront pas remplacées. Fermez toute autre fenêtre PoulPoints puis réessayez. Détail : $error',
         );
       }
     }
@@ -570,7 +594,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
 
   Future<CloudBaseline?> _readCloudBaseline(
     SharedPreferences prefs,
-    SupabaseCloud cloud,
+    TaskCloud cloud,
   ) async {
     final legacy = CloudSync.loadBaseline(prefs, cloud);
     final data = await _repository!.readCloudCheckpoint();
@@ -584,8 +608,59 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     return checkpoint;
   }
 
+  /// The PoulApp account replaces the other servers wherever there is one.
+  void _followAccount(PoulAccount account) {
+    account.beforeLeaving.add(_beforeLeaving);
+    _accountEvents
+      ..add(account.changes.listen((_) => _accountChanged()))
+      ..add(
+        account.synced.listen((event) {
+          if (_cloud != null &&
+              event.$1 == account.own(PoulCloud.app) &&
+              event.$1.hasChanges) {
+            _scheduleCloudSync(delay: Duration.zero);
+          }
+        }),
+      );
+    if (_cloudInForeground || _desktopResident) account.start();
+  }
+
+  Future<void> _beforeLeaving({required bool erasing}) async {
+    if (erasing) await _repository?.forgetCloud();
+  }
+
+  /// Signed in, signed out, or just another name or octopus.
+  void _accountChanged() {
+    final account = widget.account!;
+    if (!mounted || !_loaded) return;
+    var fresh = true;
+    setState(() {
+      if (!account.signedIn) {
+        _cloud = null;
+        _cloudTimer?.cancel();
+        _cloudReadyForAuto = false;
+        _cloudChoice = false;
+        _cloudStatus = 'Tâches gardées sur cet appareil';
+      } else if (_cloud == null) {
+        _cloud = PoulCloud(account);
+        _cloudReadyForAuto = true;
+        _cloudFailureCount = 0;
+        _cloudRetryAfter = null;
+        _cloudStatus = 'Première synchronisation…';
+      } else {
+        // Another name or octopus: only to draw again.
+        fresh = false;
+      }
+    });
+    if (fresh) _scheduleCloudSync(delay: const Duration(milliseconds: 400));
+  }
+
   bool _restoringCloudSession = false;
   Future<void> _restoreCloudSession() async {
+    if (widget.account != null) {
+      _accountChanged();
+      return;
+    }
     if (_cloudUrl.isEmpty ||
         _cloudPublicKey.isEmpty ||
         _cloud != null ||
@@ -619,7 +694,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       if (mounted && _cloud == null) {
         setState(
           () => _cloudStatus = _desktopResident
-              ? 'Connexion en attente du coffre-fort Linux. Activez et déverrouillez KWallet ; Poulpoints réessaiera automatiquement.'
+              ? 'Connexion en attente du coffre-fort Linux. Activez et déverrouillez KWallet ; PoulPoints réessaiera automatiquement.'
               : 'Coffre-fort indisponible. La connexion sera restaurée dès son déverrouillage.',
         );
       }
@@ -703,7 +778,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
 
   Future<void> _disconnectCloud() async {
     _cloudTimer?.cancel();
-    final old = _cloud;
+    final old = _cloud as SupabaseCloud?;
     try {
       await old?.forgetSession();
     } catch (_) {
@@ -829,13 +904,19 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         deleted: Map<String, int>.of(_deletions),
       );
       final prefs = await SharedPreferences.getInstance();
-      final previous = await _readCloudBaseline(prefs, cloud);
-      final result = await CloudSync.synchronize(
-        cloud: cloud,
-        local: localCopy,
-        baseline: previous,
-        resolve: silent ? null : _resolveCloudConflict,
-      );
+      final resolve = silent ? null : _resolveCloudConflict;
+      final result = cloud is PoulCloud
+          ? await cloud.synchronize(
+              local: localCopy,
+              checkpoint: await _repository!.readCloudCheckpoint(),
+              resolve: resolve,
+            )
+          : await CloudSync.synchronize(
+              cloud: cloud,
+              local: localCopy,
+              baseline: await _readCloudBaseline(prefs, cloud),
+              resolve: resolve,
+            );
       if (!mounted || _cloud != cloud) return;
       final changedWhileSending =
           _localEditRevision != localVersion || _saving > 0;
@@ -858,6 +939,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       _cloudFailureCount = 0;
       _cloudRetryAfter = null;
       _cloudReadyForAuto = true;
+      _cloudChoice = false;
       succeeded = true;
       if (mounted) {
         setState(() {
@@ -866,7 +948,13 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       }
       if (mounted && !silent) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Cloud Poulapp synchronisé.')),
+          SnackBar(
+            content: Text(
+              cloud is PoulCloud
+                  ? 'Tes tâches sont à jour.'
+                  : 'Cloud PoulApp synchronisé.',
+            ),
+          ),
         );
       }
     } catch (error) {
@@ -882,6 +970,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         // conflict or silently choose a winning copy.
         _cloudReadyForAuto = false;
         _cloudRetryAfter = null;
+        _cloudChoice = cloud is PoulCloud && error.statusCode == null;
       } else if (_cloudSyncQueued) {
         _cloudFailureCount = 0;
         _cloudRetryAfter = null;
@@ -893,7 +982,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       }
       if (mounted && _cloud == cloud) {
         setState(
-          () => _cloudStatus = isConflict
+          () => _cloudStatus = _cloudChoice
+              ? 'Une tâche a changé sur deux appareils : à toi de choisir.'
+              : isConflict && cloud is PoulCloud
+              ? error.message
+              : isConflict
               ? 'Intervention nécessaire : synchronisation automatique suspendue. '
                     'Sauvegardez vos tâches avant de le résoudre.'
               : (_cloudSyncQueued
@@ -901,9 +994,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
                     : 'En attente de connexion : $error'),
         );
         if (!silent) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Cloud : $error')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('Cloud : $error')));
         }
       }
     } finally {
@@ -930,7 +1022,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Utilisez un serveur Poulpoints auto-hébergé accessible en HTTPS. Le jeton est enregistré sur cet appareil ; ne l’utilisez pas sur un ordinateur partagé.',
+                'Utilisez un serveur PoulPoints auto-hébergé accessible en HTTPS. Le jeton est enregistré sur cet appareil ; ne l’utilisez pas sur un ordinateur partagé.',
               ),
               const SizedBox(height: 16),
               TextField(
@@ -1104,9 +1196,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         }
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Import refusé : $error')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('Import refusé : $error')));
         }
       }
     }
@@ -1130,6 +1221,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         preferredProject: _defaultProject,
       ),
       fullScreen: useFullScreen,
+      // Created from « Aujourd’hui »: it must appear there.
+      initialDue: _tab == 0 && !_showSettings ? DateTime.now() : null,
     );
     _editorOpen = true;
     final result = useFullScreen
@@ -1354,9 +1447,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             Expanded(
               child: Text(
                 task.title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
               ),
             ),
             IconButton(
@@ -1579,7 +1671,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         Attachments(
           key: ValueKey('${task.id}-${task.attachmentCycle}'),
           taskId: task.id,
-          cloud: _cloud,
+          cloud: switch (_cloud) {
+            final SupabaseCloud cloud => cloud,
+            _ => null,
+          },
+          available: widget.account == null,
           synchronize: () => _syncCloud(),
           done: task.done,
         ),
@@ -1700,42 +1796,42 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     final total = _tasks.length;
     final done = _tasks.where((t) => t.done).length;
     final progress = total == 0 ? 0.0 : done / total;
+    final late = _tasks
+        .where((t) => (daysUntil(t, DateTime.now()) ?? 0) < 0 && !t.done)
+        .length;
     return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 110),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$done tâches terminées sur $total',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 16),
-                LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 12,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                const SizedBox(height: 8),
-                Text('${(progress * 100).round()} % de progression'),
-              ],
-            ),
-          ),
+        Text(
+          '$done tâche${done > 1 ? 's' : ''} terminée${done > 1 ? 's' : ''} sur $total',
+          style: Theme.of(context).textTheme.titleLarge,
         ),
-        ..._projects.map((p) {
-          final projectTasks = _tasks.where((t) => t.list == p).toList();
-          return Card(
-            child: ListTile(
+        const SizedBox(height: 12),
+        LinearProgressIndicator(
+          value: progress,
+          minHeight: 14,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          [
+            '${(progress * 100).round()} % de progression',
+            if (late > 0) '$late en retard',
+          ].join(', '),
+        ),
+        const PoulSection('Par projet'),
+        for (final p in [..._projects]..sort())
+          () {
+            final tasks = _tasks.where((t) => t.list == p);
+            return PoulRow(
+              title: p,
+              subject: PoulSubjects.of(p),
               leading: const Icon(Icons.folder_outlined),
-              title: Text(p),
-              subtitle: Text(
-                '${projectTasks.where((t) => t.done).length}/${projectTasks.length} terminées',
-              ),
-            ),
-          );
-        }),
+              subtitle:
+                  '${tasks.where((t) => t.done).length}/${tasks.length} terminées',
+              onTap: () => _select(p),
+            );
+          }(),
       ],
     );
   }
@@ -1762,38 +1858,16 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         trailing: trailing,
         selected: selected,
-        selectedTileColor: colors.primaryContainer,
+        selectedTileColor: colors.secondaryContainer,
+        selectedColor: colors.onSecondaryContainer,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         onTap: onTap,
       ),
     );
   }
 
-  Widget _settingsGroup(String heading, List<Widget> items) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 18),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-              child: Text(
-                heading,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: colors.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            ...items,
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _settingsGroup(String heading, List<Widget> items) =>
+      PoulGroup(title: heading, children: items);
 
   Future<void> _changeDefaultProject(String project) async {
     if (!_projects.contains(project)) return;
@@ -1842,69 +1916,103 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     if (chosen != null && mounted) await _changeDefaultProject(chosen);
   }
 
+  Widget _supabaseGroup(bool connected) => _settingsGroup('PoulApp Cloud', [
+    ListTile(
+      leading: Icon(
+        connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+      ),
+      title: Text(connected ? 'Compte connecté' : 'Compte non connecté'),
+      subtitle: Text(_cloudStatus),
+    ),
+    if (!connected)
+      ListTile(
+        leading: const Icon(Icons.login),
+        title: const Text('Se connecter'),
+        subtitle: const Text('Cloud PoulApp privé ou instance personnelle'),
+        onTap: _connectCloud,
+      ),
+    if (connected) ...[
+      const ListTile(
+        leading: Icon(Icons.autorenew),
+        title: Text('Synchronisation automatique'),
+        subtitle: Text(
+          'Après chaque modification, à la reprise de '
+          'l’application et environ chaque minute quand elle est ouverte.',
+        ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.sync),
+        title: Text(
+          _cloudSyncing
+              ? 'Synchronisation en cours…'
+              : 'Synchroniser maintenant',
+        ),
+        subtitle: const Text('Action manuelle facultative'),
+        onTap: _cloudSyncing ? null : () => _syncCloud(),
+      ),
+      ListTile(
+        leading: const Icon(Icons.logout),
+        title: const Text('Déconnecter PoulApp Cloud'),
+        onTap: _disconnectCloud,
+      ),
+    ],
+  ]);
+
+  /// The common account: its page is the same in every app.
+  Widget _accountGroup(PoulAccount account, bool connected) => _settingsGroup(
+    'Mon compte',
+    [
+      ListTile(
+        leading: connected
+            ? PersonPoulpe(account.poulpe, size: 34)
+            : const Icon(Icons.account_circle_outlined),
+        title: Text(connected ? account.name : 'Compte PoulApp'),
+        subtitle: Text(
+          connected
+              ? 'Le même dans toutes les applis PoulApp'
+              : 'Pour retrouver tes tâches sur tous tes appareils',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => AccountPage.open(context, account, PoulApp.points),
+      ),
+      if (connected)
+        ListTile(
+          leading: Icon(_cloudSyncing ? Icons.sync : Icons.cloud_done_outlined),
+          title: Text(
+            _cloudSyncing
+                ? 'Synchronisation en cours…'
+                : 'Synchroniser maintenant',
+          ),
+          subtitle: Text(_cloudStatus),
+          onTap: _cloudSyncing ? null : () => _syncCloud(),
+        ),
+    ],
+  );
+
   Widget _settingsContent() {
     final connected = _cloud?.signedIn == true;
     final colors = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.only(top: 16, bottom: 100),
+      padding: const EdgeInsets.only(top: 6, bottom: 32),
       children: [
         _settingsGroup('À propos', [
           ListTile(
             leading: const Icon(Icons.info_outline),
-            title: const Text('Poulpoints'),
+            title: const Text('PoulPoints'),
             subtitle: const Text(
               'Version $poulpointsVersion (build $poulpointsBuild)',
             ),
           ),
           const ListTile(
             leading: Icon(Icons.code),
-            title: Text('Poulapp · logiciel libre'),
+            title: Text('PoulApp · logiciel libre'),
             subtitle: Text('Licence MIT'),
           ),
         ]),
-        _settingsGroup('Poulapp Cloud', [
-          ListTile(
-            leading: Icon(
-              connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
-            ),
-            title: Text(connected ? 'Compte connecté' : 'Compte non connecté'),
-            subtitle: Text(_cloudStatus),
-          ),
-          if (!connected)
-            ListTile(
-              leading: const Icon(Icons.login),
-              title: const Text('Se connecter'),
-              subtitle: const Text(
-                'Cloud Poulapp privé ou instance personnelle',
-              ),
-              onTap: _connectCloud,
-            ),
-          if (connected) ...[
-            const ListTile(
-              leading: Icon(Icons.autorenew),
-              title: Text('Synchronisation automatique'),
-              subtitle: Text(
-                'Après chaque modification, à la reprise de '
-                'l’application et environ chaque minute quand elle est ouverte.',
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.sync),
-              title: Text(
-                _cloudSyncing
-                    ? 'Synchronisation en cours…'
-                    : 'Synchroniser maintenant',
-              ),
-              subtitle: const Text('Action manuelle facultative'),
-              onTap: _cloudSyncing ? null : () => _syncCloud(),
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Déconnecter Poulapp Cloud'),
-              onTap: _disconnectCloud,
-            ),
-          ],
-        ]),
+        if (widget.account case final account?)
+          _accountGroup(account, connected)
+        else
+          _supabaseGroup(connected),
         _settingsGroup('Rappels et widgets', [
           ListTile(
             leading: const Icon(Icons.notifications_outlined),
@@ -1922,7 +2030,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           const ListTile(
             title: Text('Widgets Android et bureau KDE'),
             subtitle: Text(
-              'Ajoutez Poulpoints dans les widgets du téléphone ou du bureau. Sur Android, cocher valide sans ouvrir Poulpoints. Sur KDE, l’application enregistre la validation. Les données cloud sont actualisées lorsque l’application est ouverte.',
+              'Ajoutez PoulPoints dans les widgets du téléphone ou du bureau. Sur Android, cocher valide sans ouvrir PoulPoints. Sur KDE, l’application enregistre la validation. Les données cloud sont actualisées lorsque l’application est ouverte.',
             ),
           ),
         ]),
@@ -1943,20 +2051,21 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             onTap: _importBackup,
           ),
         ]),
-        _settingsGroup('Ancien serveur expérimental', [
-          ListTile(
-            leading: const Icon(Icons.cloud_sync_outlined),
-            title: const Text('Synchroniser avec l’ancien serveur'),
-            enabled: !connected && !_syncing,
-            onTap: connected || _syncing ? null : _syncNow,
-          ),
-          ListTile(
-            leading: const Icon(Icons.settings_ethernet),
-            title: const Text('Configurer l’ancien serveur'),
-            enabled: !connected,
-            onTap: connected ? null : _syncSettings,
-          ),
-        ]),
+        if (widget.account == null)
+          _settingsGroup('Ancien serveur expérimental', [
+            ListTile(
+              leading: const Icon(Icons.cloud_sync_outlined),
+              title: const Text('Synchroniser avec l’ancien serveur'),
+              enabled: !connected && !_syncing,
+              onTap: connected || _syncing ? null : _syncNow,
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings_ethernet),
+              title: const Text('Configurer l’ancien serveur'),
+              enabled: !connected,
+              onTap: connected ? null : _syncSettings,
+            ),
+          ]),
         _settingsGroup('Organisation', [
           ListTile(
             leading: const Icon(Icons.folder_outlined),
@@ -2008,9 +2117,12 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Text(
-            'La synchronisation est active uniquement lorsque '
-            'Poulpoints est ouvert et que le compte est connecté. '
-            'Les données restent disponibles hors ligne.',
+            widget.account == null
+                ? 'La synchronisation est active uniquement lorsque '
+                      'PoulPoints est ouvert et que le compte est connecté. '
+                      'Les données restent disponibles hors ligne.'
+                : 'Tes tâches sont chiffrées avant de quitter l’appareil, et '
+                      'restent disponibles hors ligne.',
             style: TextStyle(color: colors.onSurfaceVariant),
           ),
         ),
@@ -2018,358 +2130,365 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isWide = MediaQuery.sizeOf(context).width >= 850;
+  static const _today = 'Aujourd’hui';
+  static const _coming = 'Toutes';
+  static const _projectsHub = 'Projets';
+
+  /// Phones: which of the four tabs shows the current view.
+  int get _tab => _showStats
+      ? 3
+      : switch (_selection) {
+          _today => 0,
+          _coming => 1,
+          _ => 2,
+        };
+
+  void _select(String name) => setState(() {
+    _selection = name;
+    _showStats = false;
+    _showSettings = false;
+    _selectedTask = null;
+    _search = '';
+    _searching = false;
+  });
+
+  void _openStats() => setState(() {
+    _showStats = true;
+    _showSettings = false;
+    _selectedTask = null;
+    _searching = false;
+  });
+
+  void _openSettings() => setState(() {
+    _showSettings = true;
+    _selectedTask = null;
+    _searching = false;
+  });
+
+  /// Inside a project or the settings, « retour » goes back up one level.
+  bool get _canGoUp =>
+      _showSettings || _searching || (_tab == 2 && _selection != _projectsHub);
+
+  void _goUp() => setState(() {
+    if (_searching) {
+      _searching = false;
+      _search = '';
+    } else if (_showSettings) {
+      _showSettings = false;
+    } else {
+      _selection = _projectsHub;
+    }
+  });
+
+  List<TaskSection> get _sections {
+    final now = DateTime.now();
+    if (_search.isEmpty && !_searching) {
+      if (_selection == _today) return todaySections(_tasks, now);
+      if (_selection == _coming) return comingSections(_tasks, now);
+    }
+    final found = _visibleTasks;
+    return [if (found.isNotEmpty) TaskSection(null, found)];
+  }
+
+  Widget _taskRow(Task task, {required bool isWide, bool showDay = true}) {
     final colors = Theme.of(context).colorScheme;
-    final listNames = [..._projects]..sort();
-    final navItems = <String>[
-      'Toutes',
-      'Aujourd’hui',
-      'Importantes',
-      'Terminées',
-      ...listNames,
+    final overdue = overdueLabel(task, DateTime.now());
+    return PoulRow(
+      key: ValueKey('task-${task.id}'),
+      title: task.title,
+      subtitle: taskSubtitle(task, DateTime.now(), showDay: showDay),
+      subject: PoulSubjects.of(task.list),
+      done: task.done,
+      checkLabel: 'Terminer « ${task.title} »',
+      onChecked: (v) => _change(completeTask(task, v)),
+      onTap: () => isWide
+          ? setState(() => _selectedTask = task)
+          : _showTaskDetails(task),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (overdue != null)
+            Tooltip(
+              message: 'Échéance dépassée',
+              child: Text(
+                overdue,
+                key: ValueKey('overdue-${task.id}'),
+                style: TextStyle(
+                  color: colors.error,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          IconButton(
+            tooltip: 'Marquer comme importante',
+            visualDensity: VisualDensity.compact,
+            icon: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (task.priority)
+                  const Icon(Icons.star_rounded, color: PoulColors.yellow),
+                const Icon(Icons.star_border_rounded),
+              ],
+            ),
+            onPressed: () => _change(task.copyWith(priority: !task.priority)),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Options',
+            onSelected: (value) {
+              if (value == 'edit') _openEditor(task);
+              if (value == 'delete') _delete(task);
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'edit', child: Text('Modifier')),
+              PopupMenuItem(value: 'delete', child: Text('Supprimer')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _taskList({required bool isWide}) {
+    final sections = _sections;
+    if (sections.isEmpty) {
+      return _Empty(
+        text: _searching || _search.isNotEmpty
+            ? 'Aucune tâche trouvée'
+            : _selection == _today
+            ? 'Rien pour aujourd’hui'
+            : 'Rien à afficher ici',
+        hint: _searching || _search.isNotEmpty
+            ? 'Essaie un autre mot.'
+            : 'Ajoute une tâche avec le bouton +',
+      );
+    }
+    final rows = <Widget Function()>[
+      for (final section in sections) ...[
+        if (section.title != null)
+          () => PoulSection(
+            section.title!,
+            trailing: Text(
+              '${section.tasks.length} tâche${section.tasks.length > 1 ? 's' : ''}',
+            ),
+          ),
+        for (final task in section.tasks)
+          () => _taskRow(
+            task,
+            isWide: isWide,
+            showDay: !const {
+              _today,
+              'Demain',
+            }.contains(section.title ?? _selection),
+          ),
+      ],
     ];
-    final countPending = _tasks.where((t) => !t.done).length;
-    final navigation = Column(
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 110),
+      itemCount: rows.length,
+      itemBuilder: (context, index) => rows[index](),
+    );
+  }
+
+  /// « Projets »: what the side menu shows on a wide screen.
+  Widget _projectsPage() {
+    final open = _tasks.where((t) => !t.done);
+    final names = [..._projects]..sort();
+    Widget row(String name, IconData icon, int count, {bool project = false}) =>
+        PoulRow(
+          title: name,
+          subtitle: name == 'Terminées' ? null : countLabel(count),
+          subject: project ? PoulSubjects.of(name) : null,
+          leading: Icon(icon),
+          onTap: () => _select(name),
+          trailing: project
+              ? IconButton(
+                  tooltip: 'Supprimer ce projet',
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  onPressed: () => _deleteProject(name),
+                )
+              : const Icon(Icons.chevron_right),
+        );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 110),
+      children: [
+        row(
+          'Importantes',
+          Icons.star_border_rounded,
+          open.where((t) => t.priority).length,
+        ),
+        row('Terminées', Icons.check_circle_outline, 0),
+        const PoulSection('Mes projets'),
+        for (final name in names)
+          row(
+            name,
+            Icons.folder_outlined,
+            open.where((t) => t.list == name).length,
+            project: true,
+          ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _createProject,
+          icon: const Icon(Icons.add),
+          label: const Text('Nouveau projet'),
+        ),
+      ],
+    );
+  }
+
+  String get _title => _showSettings
+      ? 'Paramètres'
+      : _showStats
+      ? 'Bilan'
+      : _searching
+      ? 'Rechercher'
+      : _selection == _coming
+      ? 'À venir'
+      : _selection;
+
+  String get _subtitle {
+    final open = _tasks.where((t) => !t.done).toList();
+    if (_showSettings) return 'Compte, sauvegardes et préférences';
+    if (_showStats) return 'Ta progression en un coup d’œil';
+    if (_searching) return 'Titre ou étiquette';
+    final now = DateTime.now();
+    return switch (_selection) {
+      _today => countLabel(
+        open.where((t) => (daysUntil(t, now) ?? 1) <= 0).length,
+        _tasks.where((t) => finishedToday(t, now)).length,
+      ),
+      _projectsHub =>
+        '${_projects.length} projet${_projects.length > 1 ? 's' : ''}',
+      'Terminées' => () {
+        final done = _tasks.length - open.length;
+        return '$done tâche${done > 1 ? 's' : ''} terminée${done > 1 ? 's' : ''}';
+      }(),
+      _coming => countLabel(open.length),
+      _ => countLabel(_visibleTasks.length),
+    };
+  }
+
+  /// The menu of wide screens, always visible there.
+  Widget _sideMenu() {
+    final names = [..._projects]..sort();
+    Widget item(
+      String name,
+      IconData icon, {
+      String? label,
+      Widget? trailing,
+    }) => _navigationItem(
+      icon: icon,
+      label: label ?? name,
+      trailing: trailing,
+      selected: !_showStats && !_showSettings && name == _selection,
+      onTap: () => _select(name),
+    );
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 12, 20),
-          child: Row(
-            children: [
-              Image.asset('assets/poulpoints_logo.png', width: 44, height: 44),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Poulpoints',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
           child: FilledButton.icon(
             onPressed: () => _openEditor(),
             icon: const Icon(Icons.add),
             label: const Text('Ajouter une tâche'),
           ),
         ),
-        const SizedBox(height: 14),
         Expanded(
           child: ListView(
             children: [
-              ...navItems.map((name) {
-                final icon = switch (name) {
-                  'Toutes' => Icons.inbox_outlined,
-                  'Aujourd’hui' => Icons.today_outlined,
-                  'Importantes' => Icons.star_outline,
-                  'Terminées' => Icons.check_circle_outline,
-                  _ => Icons.folder_outlined,
-                };
-                return _navigationItem(
-                  icon: icon,
-                  label: name,
-                  trailing: listNames.contains(name)
-                      ? IconButton(
-                          tooltip: 'Supprimer ce projet',
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () => _deleteProject(name),
-                        )
-                      : null,
-                  selected: !_showStats && !_showSettings && name == _selection,
-                  onTap: () {
-                    setState(() {
-                      _selection = name;
-                      _showStats = false;
-                      _showSettings = false;
-                      _selectedTask = null;
-                    });
-                    if (!isWide) Navigator.maybePop(context);
-                  },
-                );
-              }),
+              item(_today, Icons.today_outlined),
+              item(_coming, Icons.upcoming_outlined, label: 'À venir'),
+              item('Importantes', Icons.star_outline_rounded),
+              item('Terminées', Icons.check_circle_outline),
+              const Divider(indent: 18, endIndent: 18, height: 16),
+              for (final name in names)
+                item(
+                  name,
+                  Icons.folder_outlined,
+                  trailing: IconButton(
+                    tooltip: 'Supprimer ce projet',
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    onPressed: () => _deleteProject(name),
+                  ),
+                ),
               _navigationItem(
                 icon: Icons.add_circle_outline,
                 label: 'Nouveau projet',
-                onTap: () {
-                  if (!isWide) Navigator.maybePop(context);
-                  _createProject();
-                },
+                onTap: _createProject,
               ),
+              const Divider(indent: 18, endIndent: 18, height: 16),
               _navigationItem(
                 icon: Icons.bar_chart_rounded,
-                label: 'Statistiques',
+                label: 'Bilan',
                 selected: _showStats && !_showSettings,
-                onTap: () {
-                  setState(() {
-                    _showStats = true;
-                    _showSettings = false;
-                    _selectedTask = null;
-                  });
-                  if (!isWide) Navigator.maybePop(context);
-                },
+                onTap: _openStats,
               ),
             ],
           ),
         ),
-        const Divider(indent: 18, endIndent: 18, height: 12),
         _navigationItem(
           icon: Icons.settings_outlined,
           label: 'Paramètres',
           selected: _showSettings,
-          onTap: () {
-            setState(() {
-              _showSettings = true;
-              _showStats = false;
-              _selectedTask = null;
-            });
-            if (!isWide) Navigator.maybePop(context);
-          },
+          onTap: _openSettings,
         ),
         const SizedBox(height: 12),
       ],
     );
+  }
 
-    final content = Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            isWide ? 32 : 18,
-            24,
-            isWide ? 32 : 18,
-            20,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                _showSettings
-                    ? 'Paramètres'
-                    : (_showStats ? 'Statistiques' : _selection),
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _showSettings
-                    ? 'Cloud, sauvegardes et préférences'
-                    : (_showStats
-                          ? 'Votre progression en un coup d’œil'
-                          : '$countPending tâche${countPending > 1 ? 's' : ''} à accomplir'),
-                style: TextStyle(color: colors.onSurfaceVariant),
-              ),
-              const SizedBox(height: 22),
-              if (!_showStats && !_showSettings)
-                TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Rechercher une tâche…',
-                  ),
-                  onChanged: (value) => setState(() => _search = value),
-                ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: _showSettings
-                    ? _settingsContent()
-                    : _showStats
-                    ? _statistics()
-                    : !_loaded
-                    ? const Center(child: CircularProgressIndicator())
-                    : _visibleTasks.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.task_alt,
-                              size: 72,
-                              color: colors.primary,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Rien à afficher ici',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Ajoute une tâche avec le bouton +',
-                              style: TextStyle(color: colors.onSurfaceVariant),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
-                        itemCount: _visibleTasks.length,
-                        itemBuilder: (context, index) {
-                          final task = _visibleTasks[index];
-                          final due = task.dueDate;
-                          final overdue = overdueLabel(task, DateTime.now());
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            clipBehavior: Clip.antiAlias,
-                            child: Row(
-                              children: [
-                                if (overdue != null)
-                                  Container(
-                                    width: 4,
-                                    height: 72,
-                                    color: colors.error,
-                                  ),
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 5,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Checkbox(
-                                          value: task.done,
-                                          onChanged: (v) => _change(
-                                            completeTask(task, v ?? false),
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: InkWell(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                            onTap: () => isWide
-                                                ? setState(
-                                                    () => _selectedTask = task,
-                                                  )
-                                                : _showTaskDetails(task),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    vertical: 12,
-                                                    horizontal: 4,
-                                                  ),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Row(
-                                                    children: [
-                                                      Expanded(
-                                                        child: Text(
-                                                          task.title,
-                                                          style: TextStyle(
-                                                            fontSize: 16,
-                                                            decoration:
-                                                                task.done
-                                                                ? TextDecoration
-                                                                      .lineThrough
-                                                                : null,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      if (overdue != null)
-                                                        Padding(
-                                                          padding:
-                                                              const EdgeInsets.only(
-                                                                left: 6,
-                                                              ),
-                                                          child: Tooltip(
-                                                            message:
-                                                                'Échéance dépassée',
-                                                            child: Text(
-                                                              overdue,
-                                                              key: ValueKey(
-                                                                'overdue-${task.id}',
-                                                              ),
-                                                              style: TextStyle(
-                                                                color: colors
-                                                                    .error,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .bold,
-                                                                fontSize: 12,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
-                                                  const SizedBox(height: 4),
-                                                  Text(
-                                                    '${task.list}${due == null ? '' : '  •  ${formatDeadline(due, task.hasDueTime)}'}${task.subtasks.isEmpty ? '' : '  •  ${task.subtasks.where((s) => s.done).length}/${task.subtasks.length} sous-tâches'}',
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: overdue != null
-                                                          ? colors.error
-                                                          : colors
-                                                                .onSurfaceVariant,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Marquer comme importante',
-                                          icon: Icon(
-                                            task.priority
-                                                ? Icons.star
-                                                : Icons.star_border,
-                                            color: task.priority
-                                                ? colors.primary
-                                                : null,
-                                          ),
-                                          onPressed: () => _change(
-                                            task.copyWith(
-                                              priority: !task.priority,
-                                            ),
-                                          ),
-                                        ),
-                                        PopupMenuButton<String>(
-                                          tooltip: 'Options',
-                                          onSelected: (value) {
-                                            if (value == 'edit') {
-                                              _openEditor(task);
-                                            }
-                                            if (value == 'delete') {
-                                              _delete(task);
-                                            }
-                                          },
-                                          itemBuilder: (context) => const [
-                                            PopupMenuItem(
-                                              value: 'edit',
-                                              child: Text('Modifier'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'delete',
-                                              child: Text('Supprimer'),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-        ),
+  PreferredSizeWidget _header({required bool isWide}) => PoulHeader(
+    app: PoulApp.points,
+    title: _title,
+    subtitle: _loaded ? _subtitle : null,
+    compact: isWide,
+    textScale: MediaQuery.textScalerOf(context).scale(1),
+    onFamily: () => FamilyPage.open(context, PoulApp.points),
+    look: switch (widget.account) {
+      final account? when account.signedIn => account.poulpe,
+      _ => null,
+    },
+    onAccount: switch (widget.account) {
+      final account? => () => AccountPage.open(
+        context,
+        account,
+        PoulApp.points,
       ),
-    );
+      null => null,
+    },
+    trailing: _canGoUp && !isWide
+        ? IconButton(
+            tooltip: 'Retour',
+            icon: Icon(_searching ? Icons.close : Icons.arrow_back),
+            onPressed: _goUp,
+          )
+        : null,
+    actions: [
+      if (_loaded && !_showSettings && !_showStats)
+        IconButton(
+          tooltip: 'Rechercher',
+          icon: const Icon(Icons.search),
+          onPressed: () => setState(() {
+            _searching = !_searching;
+            _search = '';
+          }),
+        ),
+      if (_loaded && !isWide)
+        IconButton(
+          tooltip: 'Paramètres',
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: _openSettings,
+        ),
+    ],
+  );
 
+  @override
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 850;
     if (!_loaded) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Poulpoints')),
+        appBar: _header(isWide: isWide),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -2390,85 +2509,192 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         ),
       );
     }
-    return Scaffold(
-      bottomNavigationBar: _saveError == null && _saving == 0 && !_syncing
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _saveError ??
-                          (_syncing
-                              ? 'Synchronisation en cours…'
-                              : 'Enregistrement en cours…'),
-                    ),
-                    if (_saveError != null)
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(
-                            onPressed: _save,
-                            child: const Text('Réessayer la sauvegarde'),
-                          ),
-                          TextButton(
-                            onPressed: _exportBackup,
-                            child: const Text('Copier une sauvegarde'),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            ),
-      appBar: isWide
-          ? null
-          : AppBar(
-              title: Row(
-                children: [
-                  Image.asset(
-                    'assets/poulpoints_logo.png',
-                    width: 34,
-                    height: 34,
-                  ),
-                  const SizedBox(width: 8),
-                  const Text('Poulpoints'),
-                ],
-              ),
-            ),
-      drawer: isWide ? null : Drawer(child: SafeArea(child: navigation)),
-      body: AbsorbPointer(
-        absorbing: _syncing,
-        child: Row(
-          children: [
-            if (isWide)
-              SizedBox(width: 280, child: SafeArea(child: navigation)),
-            if (isWide) const VerticalDivider(width: 1),
-            Expanded(child: SafeArea(child: content)),
-            if (isWide &&
-                _selectedTask != null &&
-                !_showStats &&
-                !_showSettings) ...[
-              const VerticalDivider(width: 1),
-              SizedBox(
-                width: 360,
-                child: SafeArea(child: _details(_selectedTask!)),
+
+    final choice = _cloudChoice && !_cloudSyncing
+        ? MaterialBanner(
+            content: const Text('Une tâche a changé sur deux appareils.'),
+            leading: const Icon(Icons.call_split),
+            actions: [
+              TextButton(
+                onPressed: () => _syncCloud(),
+                child: const Text('Choisir'),
               ),
             ],
+          )
+        : null;
+
+    final content = Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 880),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ?choice,
+            if (_searching && !_showStats && !_showSettings)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                child: TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Rechercher une tâche…',
+                  ),
+                  onChanged: (value) => setState(() => _search = value),
+                ),
+              ),
+            Expanded(
+              child: _showSettings
+                  ? _settingsContent()
+                  : _showStats
+                  ? _statistics()
+                  : _selection == _projectsHub && !_searching
+                  ? _projectsPage()
+                  : _taskList(isWide: isWide),
+            ),
           ],
         ),
       ),
-      floatingActionButton: _showSettings
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _openEditor(),
-              icon: const Icon(Icons.add),
-              label: const Text('Nouvelle tâche'),
+    );
+
+    final state = _saveError == null && _saving == 0 && !_syncing
+        ? null
+        : Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _saveError ??
+                      (_syncing
+                          ? 'Synchronisation en cours…'
+                          : 'Enregistrement en cours…'),
+                ),
+                if (_saveError != null)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _save,
+                        child: const Text('Réessayer la sauvegarde'),
+                      ),
+                      TextButton(
+                        onPressed: _exportBackup,
+                        child: const Text('Copier une sauvegarde'),
+                      ),
+                    ],
+                  ),
+              ],
             ),
+          );
+
+    return PopScope(
+      canPop: isWide || !_canGoUp,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goUp();
+      },
+      child: Scaffold(
+        appBar: _header(isWide: isWide),
+        bottomNavigationBar: isWide
+            ? (state == null ? null : SafeArea(child: state))
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // A quick save must not make the screen jump.
+                  if (_saveError != null || _syncing) ?state,
+                  PoulNavBar(
+                    selectedIndex: _tab,
+                    onSelected: (i) => switch (i) {
+                      0 => _select(_today),
+                      1 => _select(_coming),
+                      2 => _select(_projectsHub),
+                      _ => _openStats(),
+                    },
+                    destinations: const [
+                      NavigationDestination(
+                        icon: Icon(Icons.check_circle_outline),
+                        label: _today,
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.upcoming_outlined),
+                        label: 'À venir',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.folder_outlined),
+                        label: _projectsHub,
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.bar_chart_rounded),
+                        label: 'Bilan',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+        body: AbsorbPointer(
+          absorbing: _syncing,
+          child: Row(
+            children: [
+              if (isWide)
+                SizedBox(
+                  width: 280,
+                  child: SafeArea(top: false, child: _sideMenu()),
+                ),
+              if (isWide) const VerticalDivider(width: 1),
+              Expanded(
+                child: SafeArea(top: false, bottom: isWide, child: content),
+              ),
+              if (isWide &&
+                  _selectedTask != null &&
+                  !_showStats &&
+                  !_showSettings) ...[
+                const VerticalDivider(width: 1),
+                SizedBox(
+                  width: 360,
+                  child: SafeArea(top: false, child: _details(_selectedTask!)),
+                ),
+              ],
+            ],
+          ),
+        ),
+        floatingActionButton: _showSettings
+            ? null
+            : FloatingActionButton(
+                onPressed: () => _openEditor(),
+                tooltip: 'Nouvelle tâche',
+                child: const Icon(Icons.add),
+              ),
+      ),
     );
   }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.text, required this.hint});
+  final String text, hint;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Poulpe(PoulApp.points, size: 120),
+          const SizedBox(height: 14),
+          Text(text, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 6),
+          Text(
+            hint,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Owns its controller so the closing animation never sees a disposed one.

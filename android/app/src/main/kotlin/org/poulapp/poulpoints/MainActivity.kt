@@ -41,7 +41,7 @@ class MainActivity : FlutterActivity() {
         Integration.channel(this)
         if (exact && Build.VERSION.SDK_INT >= 31) {
             startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
-            result.success("Vérifiez l’autorisation dans Android, puis revenez dans Poulpoints.")
+            result.success("Vérifiez l’autorisation dans Android, puis revenez dans PoulPoints.")
         } else if (request && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             if (permissionResult != null) result.error("BUSY", "Demande déjà en cours", null)
             else { permissionResult = result; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 600) }

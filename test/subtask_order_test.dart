@@ -291,6 +291,9 @@ void main() {
     List<String> stored() => titles(repository.state.tasks.single);
     await tester.pumpWidget(PoulpointsApp(repository: repository));
     await tester.pumpAndSettle();
+    // Without a date, it is not among today's tasks.
+    await tester.tap(find.text('À venir'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Valise'));
     await tester.pumpAndSettle();
 

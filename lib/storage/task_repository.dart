@@ -170,6 +170,17 @@ class TaskRepository {
     return value == null ? null : Map<String, dynamic>.from(value as Map);
   }
 
+  /// The account was erased: the tasks stay, ready for another account.
+  Future<void> forgetCloud() => _serialize(
+    () => handle.db.transaction((txn) async {
+      final current = await _records.record('current').get(txn);
+      if (current?['cloudBaseline'] == null) return;
+      await _records
+          .record('current')
+          .put(txn, {...current!}..remove('cloudBaseline'));
+    }),
+  );
+
   Future<void> saveCloud(
     TaskSnapshot snapshot,
     Map<String, dynamic> checkpoint,
@@ -194,7 +205,7 @@ class TaskRepository {
         final current = await _records.record('current').get(txn);
         if (current == null || current['revision'] != expected) {
           throw StateError(
-            'Données modifiées dans une autre fenêtre. Exportez vos changements puis relancez Poulpoints.',
+            'Données modifiées dans une autre fenêtre. Exportez vos changements puis relancez PoulPoints.',
           );
         }
         // Backup and all collections commit together, or none of them do.

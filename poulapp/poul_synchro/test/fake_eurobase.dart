@@ -1,0 +1,341 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:pointycastle/digests/sha256.dart';
+
+typedef Row = Map<String, dynamic>;
+
+/// Answers like Eurobase, as read in its public source code: same routes,
+/// codes, limits and live events, plus the rules of eurobase/1-tables.sql
+/// rewritten by hand. It checks our requests; only the real project can check
+/// the SQL itself.
+class FakeEurobase {
+  FakeEurobase._(this._server);
+  final HttpServer _server;
+  final users = <String, (String id, String password)>{};
+  final tables = <String, Map<String, Row>>{
+    for (final t in [
+      'poul_espaces',
+      'poul_invitations',
+      'poul_membres',
+      'poul_sonnettes',
+      'poul_fichiers',
+      'poul_sauveteurs',
+    ])
+      t: {},
+  };
+  final _access = <String, (String user, DateTime expires)>{};
+  final _refresh = <String, String>{};
+  final _sockets = <(WebSocket, String user)>[];
+  final requests = <String>[];
+
+  /// Rules switched off on purpose, to see that the trial notices.
+  final broken = <String>{};
+  int tokenSeconds = 3600, tooMany = 0, signups = 0;
+  bool down = false, signupsOff = false;
+  int _count = 0;
+
+  Uri get url => Uri.parse('http://127.0.0.1:${_server.port}');
+  static const key = 'eb_pk_test';
+
+  /// [port] fixed: for an emulator, that sees this computer as 10.0.2.2.
+  static Future<FakeEurobase> start({int port = 0}) async {
+    final f = FakeEurobase._(await HttpServer.bind('127.0.0.1', port));
+    f._server.listen((q) async {
+      try {
+        await f._handle(q);
+      } catch (e, s) {
+        stderr.writeln('fake: $e\n$s');
+        q.response.statusCode = 500;
+        await q.response.close();
+      }
+    });
+    return f;
+  }
+
+  Future<void> stop() => _server.close(force: true);
+
+  void cutSockets() {
+    for (final (s, _) in [..._sockets]) {
+      s.close();
+    }
+    _sockets.clear();
+  }
+
+  /// What eurobase/3-sauvegarde.modele.sql does, from the console.
+  void appoint(String user) =>
+      tables['poul_sauveteurs']![user] = {'id': user, 'user_id': user};
+
+  void expireTokens() => _access.clear();
+
+  /// Refresh tokens too: everybody has to sign in again.
+  void endSessions() {
+    _access.clear();
+    _refresh.clear();
+  }
+
+  Row _session(String user) {
+    final n = _count++;
+    String b(Object o) =>
+        base64Url.encode(utf8.encode(jsonEncode(o))).replaceAll('=', '');
+    final t =
+        '${b({'alg': 'x'})}.${b({'sub': user, 'project_id': 'p1', 'n': n})}.s';
+    _access[t] = (user, DateTime.now().add(Duration(seconds: tokenSeconds)));
+    _refresh['r$n'] = user;
+    return {
+      'access_token': t,
+      'refresh_token': 'r$n',
+      'expires_in': tokenSeconds,
+      'token_type': 'bearer',
+      'user': {'id': user},
+    };
+  }
+
+  String? _user(String? token) {
+    final a = _access[token];
+    return a == null || a.$2.isBefore(DateTime.now()) ? null : a.$1;
+  }
+
+  Future<void> _handle(HttpRequest q) async {
+    final path = q.uri.pathSegments;
+    requests.add('${q.method} ${q.uri.path}');
+    Future<void> say(int code, [Object? body]) async {
+      q.response.statusCode = code;
+      if (body != null) {
+        q.response.headers.contentType = ContentType.json;
+        q.response.write(jsonEncode(body));
+      }
+      await q.response.close();
+    }
+
+    if (down) return say(503, {'error': 'down'});
+    if (q.uri.path == '/v1/realtime') {
+      final user = _user(q.uri.queryParameters['token']);
+      if (user == null || q.uri.queryParameters['project_id'] != 'p1') {
+        return say(401, {'error': 'unauthorized'});
+      }
+      final s = await WebSocketTransformer.upgrade(q);
+      s.listen((m) {
+        final j = jsonDecode(m as String) as Map;
+        if (j['action'] == 'subscribe') {
+          _sockets.add((s, user));
+          s.add(jsonEncode({'action': 'subscribed', 'channel': j['channel']}));
+        }
+      }, onDone: () => _sockets.removeWhere((e) => e.$1 == s));
+      return;
+    }
+    if (q.headers.value('apikey') != key) return say(401, {'error': 'apikey'});
+    final raw = await q.expand((b) => b).toList();
+    if (raw.length > 1 << 20) return say(413, {'error': 'too large'});
+    final body = raw.isEmpty
+        ? <String, dynamic>{}
+        : jsonDecode(utf8.decode(raw)) as Row;
+
+    if (path[1] == 'auth') {
+      switch (path[2]) {
+        case 'signup':
+          if (++signups > 8) return say(429, {'error': 'rate limit'});
+          if (signupsOff) return say(403, {'error': 'signups disabled'});
+          if (users.containsKey(body['email'])) return say(409, {'error': 'x'});
+          final id =
+              '00000000-0000-4000-8000-${(users.length + 1).toString().padLeft(12, '0')}';
+          users[body['email'] as String] = (id, body['password'] as String);
+          return say(201, _session(id));
+        case 'signin':
+          if (++signups > 8) return say(429, {'error': 'rate limit'});
+          final u = users[body['email']];
+          if (u == null || u.$2 != body['password']) {
+            return say(401, {'error': 'invalid email or password'});
+          }
+          return say(200, _session(u.$1));
+        case 'refresh':
+          final u = _refresh.remove(body['refresh_token']);
+          return u == null
+              ? say(401, {'error': 'invalid or expired refresh token'})
+              : say(200, _session(u));
+        case 'signout':
+          _refresh.remove(body['refresh_token']);
+          return say(204);
+      }
+    }
+    if (tooMany > 0) {
+      tooMany--;
+      return say(429, {'error': 'rate limit'});
+    }
+    final auth = q.headers.value('authorization');
+    final me = _user(auth?.replaceFirst('Bearer ', ''));
+    if (auth != null && me == null) return say(401, {'error': 'token expired'});
+    final t = path[2], table = tables[path[2]];
+    if (table == null) return say(404, {'error': 'table not found: $t'});
+    final denied = {'error': 'row-level security policy denied this operation'};
+
+    switch (q.method) {
+      case 'GET':
+        final p = q.uri.queryParametersAll;
+        var l = table.values.where((r) => _reads(t, r, me)).toList();
+        for (final e in p.entries) {
+          if (const {'select', 'order', 'limit', 'offset'}.contains(e.key)) {
+            continue;
+          }
+          for (final f in e.value) {
+            final op = f.substring(0, f.indexOf('.'));
+            final v = f.substring(op.length + 1);
+            l = l.where((r) {
+              final c = '${r[e.key]}'.compareTo(v);
+              return switch (op) {
+                'eq' => c == 0,
+                'gt' => c > 0,
+                'gte' => c >= 0,
+                _ => throw UnsupportedError(op),
+              };
+            }).toList();
+          }
+        }
+        if (p['order'] case [final o]) {
+          final c = o.split('.').first;
+          l.sort((a, b) => '${a[c]}'.compareTo('${b[c]}'));
+        } else {
+          l.shuffle(); // No order asked: none promised.
+        }
+        final limit = int.parse(p['limit']?.single ?? '20').clamp(1, 1000);
+        final cols = p['select']?.single.split(',');
+        return say(200, {
+          'data': [
+            for (final r in l.take(limit))
+              cols == null ? r : {for (final c in cols) c: r[c]},
+          ],
+          'count': l.length,
+        });
+      case 'POST':
+        final now = DateTime.now().toUtc().toIso8601String();
+        final r = <String, dynamic>{
+          if (t == 'poul_invitations') ...{
+            'id': 'inv${_count++}',
+            'expire_le': DateTime.now()
+                .add(const Duration(days: 1))
+                .toUtc()
+                .toIso8601String(),
+          },
+          'cree_le': now,
+          ...body,
+        };
+        if (!_inserts(t, r, me) || !_reads(t, r, me, asNew: true)) {
+          return say(403, denied);
+        }
+        if (!_valid(t, r)) return say(400, {'error': 'check constraint'});
+        if (table.containsKey(r['id'])) {
+          return say(409, {'error': 'a record with this id already exists'});
+        }
+        table[r['id'] as String] = r;
+        await say(201, r);
+        return _tell(t, 'INSERT', r);
+      case 'PATCH':
+        final r = table[path[3]];
+        if (r == null || !_reads(t, r, me) || !_updates(t, r, me)) {
+          return say(404, {'error': 'row not found'});
+        }
+        final n = {...r, ...body};
+        if (!_updates(t, n, me)) return say(403, denied);
+        if (!_valid(t, n)) return say(400, {'error': 'check constraint'});
+        table[path[3]] = n;
+        await say(200, n);
+        return _tell(t, 'UPDATE', n);
+      case 'DELETE':
+        final r = table[path[3]];
+        if (r == null || !_reads(t, r, me) || !_deletes(t, r, me)) {
+          return say(404, {'error': 'row not found'});
+        }
+        table.remove(path[3]);
+        if (t == 'poul_espaces') {
+          for (final o in tables.values) {
+            o.removeWhere((_, x) => x['espace_id'] == r['id']);
+          }
+        }
+        return say(204);
+    }
+    return say(405);
+  }
+
+  // Only the owner of the row hears about it.
+  void _tell(String t, String type, Row r) {
+    for (final (s, user) in _sockets) {
+      if (user == r['user_id'] || broken.contains('live')) {
+        s.add(jsonEncode({'channel': 'db:$t', 'type': type, 'record': r}));
+      }
+    }
+  }
+
+  bool _owns(Object? space, String? me) =>
+      me != null && tables['poul_espaces']![space]?['user_id'] == me;
+  bool _member(Object? space, String? me) =>
+      me != null && tables['poul_membres']!.containsKey('${space}_$me');
+
+  bool _reads(String t, Row r, String? me, {bool asNew = false}) {
+    if (broken.contains('read $t')) return true;
+    final mine = me != null && r['user_id'] == me;
+    return switch (t) {
+      'poul_espaces' => mine,
+      'poul_invitations' =>
+        mine ||
+            (me != null &&
+                DateTime.parse(
+                  r['expire_le'] as String,
+                ).isAfter(DateTime.now())),
+      'poul_membres' => mine || _owns(r['espace_id'], me),
+      'poul_sauveteurs' => mine,
+      'poul_fichiers' =>
+        _member(r['espace_id'], me) ||
+            tables['poul_sauveteurs']!.containsKey(me),
+      _ => _member(r['espace_id'], me),
+    };
+  }
+
+  bool _inserts(String t, Row r, String? me) {
+    if (broken.contains('insert $t')) return true;
+    if (me == null || r['user_id'] != me) return false;
+    final s = r['espace_id'];
+    return switch (t) {
+      'poul_espaces' => true,
+      'poul_sauveteurs' => false,
+      'poul_invitations' => _owns(s, me),
+      'poul_membres' =>
+        _owns(s, me) ||
+            r['preuve'] != null &&
+                tables['poul_invitations']!.values.any(
+                  (i) =>
+                      i['espace_id'] == s &&
+                      _reads('poul_invitations', i, me) &&
+                      i['empreinte'] == _hash(r['preuve'] as String),
+                ),
+      _ => _member(s, me),
+    };
+  }
+
+  bool _updates(String t, Row r, String? me) =>
+      broken.contains('update $t') ||
+      t == 'poul_sonnettes' && _member(r['espace_id'], me);
+
+  bool _deletes(String t, Row r, String? me) =>
+      broken.contains('delete $t') ||
+      me != null &&
+          (r['user_id'] == me ||
+              const {'poul_membres', 'poul_sonnettes'}.contains(t) &&
+                  _owns(r['espace_id'], me));
+
+  bool _valid(String t, Row r) => switch (t) {
+    'poul_espaces' => RegExp(r'^[0-9a-f]{32}$').hasMatch('${r['id']}'),
+    'poul_membres' ||
+    'poul_sonnettes' => r['id'] == '${r['espace_id']}_${r['user_id']}',
+    'poul_fichiers' =>
+      RegExp(r'^[0-9a-f]{16}-[0-9]{8}[.]poul$').hasMatch('${r['nom']}') &&
+          '${r['contenu']}'.length <= 900000 &&
+          r['id'] == '${r['espace_id']}_${r['nom']}_${r['partie']}',
+    _ => RegExp(r'^[0-9a-f]{64}$').hasMatch('${r['empreinte']}'),
+  };
+
+  static String _hash(String s) => [
+    for (final b in SHA256Digest().process(utf8.encode(s)))
+      b.toRadixString(16).padLeft(2, '0'),
+  ].join();
+}

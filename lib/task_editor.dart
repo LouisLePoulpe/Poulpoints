@@ -1,4 +1,5 @@
 import 'calendar_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import 'models.dart';
@@ -19,8 +20,12 @@ class TaskEditor extends StatefulWidget {
     required this.lists,
     required this.initialList,
     this.fullScreen = false,
+    this.initialDue,
   });
   final bool fullScreen;
+
+  /// Day offered for a new task.
+  final DateTime? initialDue;
   final Task? existing;
   final List<String> lists;
   final String initialList;
@@ -77,7 +82,14 @@ class _TaskEditorState extends State<TaskEditor> {
     hasTime = task?.hasDueTime ?? false;
     reminderMinutes = task?.reminderMinutes;
     // The editor works in local DateTimes; Task turns them back into wall times.
-    due = task?.dueDate == null ? null : wallToLocal(task!.dueDate!);
+    due = task == null
+        ? switch (widget.initialDue) {
+            final day? => DateTime(day.year, day.month, day.day),
+            null => null,
+          }
+        : task.dueDate == null
+        ? null
+        : wallToLocal(task.dueDate!);
     final saved = task?.recurrenceRule;
     intervalController = TextEditingController(text: '${saved?.interval ?? 1}');
     unit = saved?.unit ?? 'daily';
@@ -172,8 +184,10 @@ class _TaskEditorState extends State<TaskEditor> {
     setState(() {
       // Do not change reminders on an existing dated task; the user might
       // deliberately have disabled them. A new deadline defaults to 00:00.
-      if (due == null && !_remindersManuallyChanged &&
-          extraReminders.isEmpty && reminderMinutes == null) {
+      if (due == null &&
+          !_remindersManuallyChanged &&
+          extraReminders.isEmpty &&
+          reminderMinutes == null) {
         extraReminders.add(0);
       }
       due = DateTime(
@@ -500,8 +514,11 @@ class _TaskEditorState extends State<TaskEditor> {
                               !extraReminders.contains(value))
                             DropdownMenuItem(
                               value: value,
-                              child: Text(reminderLabel(value),
-                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                reminderLabel(value),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                       ],
                       onChanged: (value) => setState(() {
@@ -529,7 +546,10 @@ class _TaskEditorState extends State<TaskEditor> {
           if ({0, 5, 15, 30, 60, 1440}.difference(extraReminders).isNotEmpty)
             DropdownButtonFormField<int>(
               key: ValueKey('add-reminder-${extraReminders.join(',')}'),
-              hint: const Text('Ajouter un rappel', overflow: TextOverflow.ellipsis),
+              hint: const Text(
+                'Ajouter un rappel',
+                overflow: TextOverflow.ellipsis,
+              ),
               isExpanded: true,
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.add_alarm),
@@ -539,8 +559,11 @@ class _TaskEditorState extends State<TaskEditor> {
                   if (!extraReminders.contains(value))
                     DropdownMenuItem(
                       value: value,
-                      child: Text(reminderLabel(value),
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        reminderLabel(value),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
               ],
               onChanged: (value) => setState(() {
@@ -550,9 +573,7 @@ class _TaskEditorState extends State<TaskEditor> {
               }),
             ),
         ] else
-          const Text(
-            'Choisissez une date pour ajouter un rappel.',
-          ),
+          const Text('Choisissez une date pour ajouter un rappel.'),
         const SizedBox(height: 24),
         TextFormField(
           controller: tags,
@@ -694,14 +715,18 @@ class _TaskEditorState extends State<TaskEditor> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Annuler'),
+                    Flexible(
+                      child: TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Annuler', maxLines: 1),
+                      ),
                     ),
                     const SizedBox(width: 12),
-                    FilledButton(
-                      onPressed: save,
-                      child: const Text('Enregistrer'),
+                    Flexible(
+                      child: FilledButton(
+                        onPressed: save,
+                        child: const Text('Enregistrer', maxLines: 1),
+                      ),
                     ),
                   ],
                 ),

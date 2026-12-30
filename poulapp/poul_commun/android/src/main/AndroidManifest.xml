@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Les applis de la famille, et leurs versions d'essai. Rien d'autre
+         n'est visible sur le téléphone. -->
+    <queries>
+        <intent><action android:name="fr.poulapp.SHARE_ACCOUNT" /></intent>
+        <package android:name="org.poulapp.poulplan" />
+        <package android:name="org.poulapp.poulplan.essai" />
+        <package android:name="org.poulapp.poulpoints" />
+        <package android:name="org.poulapp.poulpoints.essai" />
+        <package android:name="fr.poulpitance.app" />
+        <package android:name="fr.poulpitance.app.essai" />
+        <package android:name="fr.poulpitance.app.dev" />
+        <package android:name="fr.louislepoulpe.mescomptes" />
+        <package android:name="fr.louislepoulpe.mescomptes.essai" />
+        <package android:name="fr.louis.focus" />
+        <package android:name="fr.louis.focus.essai" />
+        <package android:name="fr.louis.focus.debug" />
+    </queries>
+    <application>
+        <!-- Ouvert par une autre appli de la famille, qui demande le compte.
+             L'écran vérifie qui demande, puis pose la question. -->
+        <activity
+            android:name="fr.poulapp.commun.ShareAccountActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar.MinWidth">
+            <intent-filter>
+                <action android:name="fr.poulapp.SHARE_ACCOUNT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

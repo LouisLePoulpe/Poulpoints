@@ -1,10 +1,10 @@
 name: poulpoints
 description: Gestion de tâches libre et multiplateforme de Poulapp.
 publish_to: none
-version: 0.8.8+29
+version: 0.9.0+30
 
 environment:
-  sdk: '>=3.9.0 <4.0.0'
+  sdk: '>=3.13.0 <4.0.0'
   flutter: '>=3.35.0'
 
 dependencies:
@@ -13,6 +13,10 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: ^0.20.2
+  poul_commun:
+    path: poulapp/poul_commun
+  poul_synchro:
+    path: poulapp/poul_synchro
   file_selector: 1.1.0
   url_launcher: ^6.3.2
   sembast: ^3.8.5
@@ -32,5 +36,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/poulpoints_logo.png

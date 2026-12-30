@@ -25,12 +25,39 @@ class IntegrationTest {
     @Before fun setup() { app=RuntimeEnvironment.getApplication(); Integration.prefs(app).edit().clear().commit() }
     @Test @Config(qualifiers = "night") fun widgetUsesReadableDarkPalette() {
         val root = PoulpointsWidget.render(app,99).apply(app,android.appwidget.AppWidgetHostView(app))
-        assertEquals(android.graphics.Color.parseColor("#E6EDF5"),root.findViewById<TextView>(R.id.widget_title).currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#17212B"),(root.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor)
+        assertEquals(android.graphics.Color.parseColor("#FFFFFF"),root.findViewById<TextView>(R.id.widget_subtitle).currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#101935"),app.getColor(R.color.poul_widget_background))
     }
     @Test @Config(qualifiers = "notnight") fun widgetRetainsLightPalette() {
         val root = PoulpointsWidget.render(app,99).apply(app,android.appwidget.AppWidgetHostView(app))
-        assertEquals(android.graphics.Color.parseColor("#153550"),root.findViewById<TextView>(R.id.widget_title).currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#0B2559"),root.findViewById<TextView>(R.id.widget_subtitle).currentTextColor)
+    }
+    @Test fun taskForTodayWithoutTimeIsNotLate() {
+        fun label(hasTime: Boolean): Int {
+            val midnight = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+            val task = JSONObject().put("id", "a").put("revision", "1").put("title", "A").put("list", "Personnel")
+                .put("due", midnight.timeInMillis).put("hasDueTime", hasTime)
+            return WidgetTasks.row(app, task).apply(app, android.appwidget.AppWidgetHostView(app)).findViewById<TextView>(R.id.task_overdue_label).visibility
+        }
+        assertEquals(android.view.View.GONE, label(false))
+        assertEquals(android.view.View.VISIBLE, label(true))
+    }
+    @Test fun dayInWords() {
+        fun at(day: Int, hour: Int) = java.util.Calendar.getInstance().apply { clear(); set(2026, 11, day, hour, 30) }.timeInMillis
+        val now = at(29, 14)
+        assertEquals("aujourd’hui 16:30", WidgetTasks.dayText(at(29, 16), true, now))
+        assertEquals("aujourd’hui", WidgetTasks.dayText(at(29, 0), false, now))
+        assertEquals("demain 09:30", WidgetTasks.dayText(at(30, 9), true, now))
+        assertEquals("hier", WidgetTasks.dayText(at(28, 23), false, now))
+        assertEquals("jeu. 31 déc.", WidgetTasks.dayText(at(31, 9), false, now))
+    }
+    @Test fun widgetCountsInWords() {
+        fun subtitle() = PoulpointsWidget.render(app,99).apply(app,android.appwidget.AppWidgetHostView(app)).findViewById<TextView>(R.id.widget_subtitle).text.toString()
+        assertEquals("Rien à faire", subtitle())
+        Integration.publish(app,data())
+        assertEquals("1 tâche à faire", subtitle())
+        Integration.prefs(app).edit().putString("widget-list-99","Travail").commit()
+        assertEquals("Travail, rien à faire", subtitle())
     }
     @Test fun alarmsAreReplacedAndCancelled() {
         val alarms=shadowOf(app.getSystemService(AlarmManager::class.java))
@@ -139,13 +166,11 @@ class IntegrationTest {
         val parent = android.appwidget.AppWidgetHostView(app)
         val root = WidgetTasks.row(app, old).apply(app, parent)
         val detail = root.findViewById<TextView>(R.id.task_detail)
-        assertEquals(app.getColor(R.color.widget_overdue), detail.currentTextColor)
-        assertEquals(android.view.View.VISIBLE, root.findViewById<android.view.View>(R.id.task_overdue_bar).visibility)
+        assertEquals(app.getColor(R.color.poul_widget_late), detail.currentTextColor)
 
         WidgetTasks.row(app, upcoming).reapply(app, root)
-        assertEquals("Personnel", detail.text.toString().substringBefore(" · "))
-        assertEquals(app.getColor(R.color.widget_secondary), detail.currentTextColor)
-        assertEquals(android.view.View.GONE, root.findViewById<android.view.View>(R.id.task_overdue_bar).visibility)
+        assertEquals("Personnel", detail.text.toString().substringBefore(", "))
+        assertEquals(app.getColor(R.color.poul_widget_text), detail.currentTextColor)
         assertEquals(android.view.View.GONE, root.findViewById<android.view.View>(R.id.task_overdue_label).visibility)
     }
 

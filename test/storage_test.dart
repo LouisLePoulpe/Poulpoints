@@ -217,13 +217,13 @@ void main() {
         find.textContaining('Vos données ne seront pas remplacées'),
         findsOneWidget,
       );
-      expect(find.text('Nouvelle tâche'), findsNothing);
+      expect(find.byTooltip('Nouvelle tâche'), findsNothing);
       expect(prefs.getString('poulpoints_tasks_v1'), 'invalid');
       await prefs.setString('poulpoints_tasks_v1', '[]');
       viewRepo.fail = false;
       await tester.tap(find.text('Réessayer'));
       await tester.pumpAndSettle();
-      expect(find.text('Nouvelle tâche'), findsOneWidget);
+      expect(find.byTooltip('Nouvelle tâche'), findsOneWidget);
     },
   );
 }

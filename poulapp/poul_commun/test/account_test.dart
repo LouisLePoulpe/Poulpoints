@@ -1,0 +1,304 @@
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:poul_commun/poul_commun.dart';
+import 'package:poul_commun/testing.dart';
+
+import '../../poul_synchro/test/fake_eurobase.dart';
+
+void main() {
+  late FakeEurobase server;
+  setUpAll(() async {
+    HttpOverrides.global = null;
+    await loadPoulFonts();
+  });
+
+  PoulAccount device([AccountStore? store]) => PoulAccount(
+    Eurobase(server.url, FakeEurobase.key),
+    store ?? MemoryAccountStore(),
+    derive: (mail, pass) async =>
+        AccountKey.fromPassword(mail, pass, iterations: 2),
+  )..open();
+
+  Widget app(Widget home, {Brightness brightness = Brightness.light}) =>
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: poulTheme(brightness),
+        home: home,
+      );
+
+  /// Real network and real time, a little at a time.
+  Future<void> until(WidgetTester tester, bool Function() ok) async {
+    for (var i = 0; i < 300; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      if (ok()) return;
+    }
+    fail('Never came');
+  }
+
+  /// A tap whose work goes on in real time.
+  Future<void> press(WidgetTester tester, Finder button) async {
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.runAsync(() => tester.tap(button));
+  }
+
+  Future<void> serve(WidgetTester tester) async {
+    usePhone(tester);
+    server = (await tester.runAsync(FakeEurobase.start))!;
+  }
+
+  Future<void> close(WidgetTester tester, List<PoulAccount> accounts) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      for (final a in accounts) {
+        await a.stop();
+      }
+      await server.stop();
+    });
+  }
+
+  testWidgets('create an account with its octopus, then the rescue key', (
+    tester,
+  ) async {
+    await serve(tester);
+    final account = device();
+    await tester.pumpWidget(
+      app(AccountPage(account: account, app: PoulApp.pitance)),
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'compte-1-accueil');
+    await tester.tap(find.text('Créer mon compte'));
+    await tester.pumpAndSettle();
+
+    // Nothing is sent as long as something is missing.
+    await tester.tap(find.widgetWithText(FilledButton, 'Créer mon compte'));
+    await tester.pumpAndSettle();
+    expect(find.text('Au moins 10 caractères'), findsOneWidget);
+    expect(find.text('Adresse incomplète'), findsOneWidget);
+
+    await tester.tap(find.text('Faire mon poulpe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Corail'));
+    await tester.tap(find.text('Coiffure'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bouclée'));
+    await tester.pumpAndSettle();
+    await capture(tester, 'compte-2-atelier');
+    await tester.tap(find.text('Garder ce poulpe'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Prénom'),
+      'Louis',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Adresse e-mail'),
+      'louis@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mot de passe'),
+      'une petite phrase',
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'compte-3-creation');
+    await press(tester, find.widgetWithText(FilledButton, 'Créer mon compte'));
+    await until(tester, () => find.text('Je l’ai notée').evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text(account.rescueKey.split('-').first), findsWidgets);
+    await capture(tester, 'compte-4-cle');
+    await tester.tap(find.text('Je l’ai notée'));
+    await tester.pumpAndSettle();
+    expect(find.text('Louis'), findsOneWidget);
+    await until(tester, () => find.text('À jour').evaluate().isNotEmpty);
+    await capture(tester, 'compte-5-profil');
+    expect(account.poulpe[LookPart.color], 'coral');
+    expect(account.poulpe[LookPart.hair], 'curly');
+    await close(tester, [account]);
+  });
+
+  testWidgets('sign in: wrong password, then the rescue key', (tester) async {
+    await serve(tester);
+    final first = device(), second = device();
+    await tester.runAsync(
+      () => first.create(
+        email: 'a@example.com',
+        password: 'le bon mot',
+        name: 'Ana',
+      ),
+    );
+    await tester.pumpWidget(
+      app(AccountPage(account: second, app: PoulApp.plan)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('J’ai déjà un compte'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Adresse e-mail'),
+      'a@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mot de passe'),
+      'pas le bon',
+    );
+    await press(tester, find.widgetWithText(FilledButton, 'Me connecter'));
+    await until(
+      tester,
+      () =>
+          find.text('Adresse ou mot de passe incorrect.').evaluate().isNotEmpty,
+    );
+    await capture(tester, 'compte-6-erreur');
+    await tester.tap(find.textContaining('Mot de passe oublié'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Clé de secours'),
+      first.rescueKey.toLowerCase(),
+    );
+    await press(tester, find.widgetWithText(FilledButton, 'Me connecter'));
+    await until(tester, () => find.text('Ana').evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    await close(tester, [first, second]);
+  });
+
+  testWidgets('the account of another app on the same phone', (tester) async {
+    await serve(tester);
+    final first = device(), second = device();
+    await tester.runAsync(
+      () => first.create(
+        email: 'a@example.com',
+        password: 'le bon mot',
+        name: 'Ana',
+      ),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const channel = MethodChannel('fr.poulapp/family');
+    String? answer;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'installed' => ['plan', 'pause', 'pitance'],
+        'askAccount' => answer,
+        _ => null,
+      },
+    );
+    await tester.pumpWidget(
+      app(AccountPage(account: second, app: PoulApp.pitance)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Continuer avec'), findsOneWidget);
+    await tester.tap(find.text('Continuer avec le compte de PoulPlan'));
+    await tester.pumpAndSettle();
+    expect(second.signedIn, isFalse); // refused there
+    answer = 'none';
+    await tester.tap(find.text('Continuer avec le compte de PoulPlan'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('pas encore de compte'), findsOneWidget);
+    answer = first.handover;
+    await press(tester, find.text('Continuer avec le compte de PoulPlan'));
+    await until(tester, () => second.signedIn);
+    expect(second.name, 'Ana');
+    debugDefaultTargetPlatformOverride = null;
+    await close(tester, [first, second]);
+  });
+
+  testWidgets('workshop: at random, undo, leave without keeping', (
+    tester,
+  ) async {
+    usePhone(tester);
+    PoulpeLook? kept = const PoulpeLook({'color': 'rose'});
+    await tester.pumpWidget(
+      app(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => kept = await Navigator.of(context).push(
+              MaterialPageRoute<PoulpeLook>(
+                builder: (_) =>
+                    WorkshopPage(look: const PoulpeLook(), random: Random(5)),
+              ),
+            ),
+            child: const Text('Ouvrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Ouvrir'));
+    await tester.pumpAndSettle();
+    PoulpeLook shown() =>
+        tester.widgetList<PersonPoulpe>(find.byType(PersonPoulpe)).first.look;
+    await tester.tap(find.byTooltip('Au hasard'));
+    await tester.pumpAndSettle();
+    final random = shown();
+    expect(random, isNot(const PoulpeLook()));
+    await capture(tester, 'atelier-hasard');
+    await tester.tap(find.byTooltip('Annuler le dernier choix'));
+    await tester.pumpAndSettle();
+    expect(shown(), const PoulpeLook());
+    Navigator.of(tester.element(find.byType(WorkshopPage))).pop();
+    await tester.pumpAndSettle();
+    expect(kept, isNull);
+  });
+
+  for (final (name, size, scale) in [
+    ('small phone, big text', const Size(320, 568), 2.0),
+    ('landscape', const Size(780, 360), 1.0),
+  ]) {
+    testWidgets('every screen fits: $name', (tester) async {
+      await serve(tester);
+      usePhone(tester, size: size);
+      final account = device();
+      Future<void> show(Widget page) async {
+        await tester.pumpWidget(
+          app(
+            MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: page,
+            ),
+            brightness: Brightness.dark,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$page');
+        await tester.pumpWidget(const SizedBox());
+      }
+
+      await show(AccountPage(account: account, app: PoulApp.points));
+      await show(CreateAccountPage(account: account));
+      await show(SignInPage(account: account));
+      await show(WorkshopPage(look: PoulpeLook.random(Random(1))));
+      await show(const FamilyPage(current: PoulApp.points));
+      await tester.runAsync(
+        () => account.create(
+          email: 'a@example.com',
+          password: 'le bon mot',
+          name: 'Un prénom vraiment très long',
+        ),
+      );
+      await show(AccountPage(account: account, app: PoulApp.points));
+      await show(RescueKeyPage(rescueKey: account.rescueKey, first: true));
+      await close(tester, [account]);
+    });
+  }
+
+  test('files: kept, replaced whole, deleted', () {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = FileAccountStore(Directory('${dir.path}/partage'));
+    expect(store.read('account'), isNull);
+    store.write('account', 'un');
+    store.write('account', 'deux');
+    expect(store.read('account'), 'deux');
+    expect(store.folder.listSync().length, 1);
+    store.write('account', null);
+    expect(store.folder.listSync(), isEmpty);
+  });
+}

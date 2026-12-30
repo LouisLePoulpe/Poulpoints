@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Posé par PoulApp/outils/widget.py : à modifier là-bas. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/poul_widget_waves_tile"
+    android:gravity="top"
+    android:tileModeX="repeat" />

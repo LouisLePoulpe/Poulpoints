@@ -34,7 +34,7 @@ void main() {
     await tester.pumpWidget(PoulpointsApp(repository: repository));
     await tester.pumpAndSettle();
     expect(find.text('Migration Android'), findsOneWidget);
-    await tester.tap(find.text('Nouvelle tâche'));
+    await tester.tap(find.byTooltip('Nouvelle tâche'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Que faut-il faire ?'),

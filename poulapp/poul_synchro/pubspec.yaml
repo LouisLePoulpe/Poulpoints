@@ -1,0 +1,13 @@
+name: poul_synchro
+description: Synchronisation chiffrée commune aux applis Poulp (prototype).
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.8.0
+dependencies:
+  http: ^1.6.0
+  pointycastle: ^4.0.0
+  xml: '>=6.6.1 <8.0.0'
+  web_socket_channel: ^3.0.3
+dev_dependencies:
+  test: ^1.31.0

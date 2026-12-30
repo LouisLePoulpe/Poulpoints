@@ -15,8 +15,8 @@ class WidgetConfigurationActivity : Activity() {
         val tasks = Integration.snapshot(this).getJSONArray("tasks")
         val lists = sortedSetOf<String>()
         for(n in 0 until tasks.length()) lists.add(tasks.getJSONObject(n).getString("list"))
-        val choices = listOf("Toutes les listes") + lists.toList()
-        AlertDialog.Builder(this).setTitle("Poulpoints — liste du widget")
+        val choices = listOf("Tous les projets") + lists.toList()
+        AlertDialog.Builder(this).setTitle("Quelles tâches afficher ?")
             .setItems(choices.toTypedArray()) { _, which ->
                 Integration.prefs(this).edit().putString("widget-list-$id", if(which==0) "" else choices[which]).commit()
                 PoulpointsWidget.refresh(this)

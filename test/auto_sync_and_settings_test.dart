@@ -42,7 +42,7 @@ void main() {
       expect(find.text('Ancien serveur expérimental'), findsNothing);
       final personal = find.widgetWithText(ListTile, 'Personnel');
       final work = find.widgetWithText(ListTile, 'Travail');
-      final stats = find.widgetWithText(ListTile, 'Statistiques');
+      final stats = find.widgetWithText(ListTile, 'Bilan');
       expect(tester.getTopLeft(personal).dx, tester.getTopLeft(work).dx);
       expect(tester.getTopLeft(work).dx, tester.getTopLeft(stats).dx);
 
@@ -50,7 +50,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Se connecter'), findsWidgets);
       expect(find.text('À propos'), findsOneWidget);
-      expect(find.text('Version 0.8.8 (build 29)'), findsOneWidget);
+      expect(find.text('Version 0.9.0 (build 30)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Sauvegardes'),
         110,
@@ -76,9 +76,9 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('Apparence'), findsOneWidget);
-      expect(find.text('Toutes'), findsWidgets);
+      expect(find.text('À venir'), findsWidgets);
 
-      await tester.tap(find.text('Toutes'));
+      await tester.tap(find.text('À venir'));
       await tester.pumpAndSettle();
       expect(find.text('Ancien serveur expérimental'), findsNothing);
       expect(find.text('Sauvegardes'), findsNothing);
@@ -117,7 +117,7 @@ void main() {
     await tester.pumpAndSettle();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('poulpoints_default_project_v1'), 'Travail');
-    await tester.tap(find.text('Toutes'));
+    await tester.tap(find.text('À venir'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ajouter une tâche'));
     await tester.pumpAndSettle();

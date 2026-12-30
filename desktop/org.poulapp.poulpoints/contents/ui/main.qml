@@ -16,7 +16,10 @@ PlasmoidItem {
     function isOverdue(task) {
         // La projection Flutter ne contient que les tâches non terminées.
         // Les échéances sont enregistrées en millisecondes Unix.
-        return task && typeof task.due === "number" && isFinite(task.due) && task.due < root.nowMs
+        // Sans heure, une tâche n’est en retard qu’une fois sa journée passée.
+        const limit = task && task.hasDueTime === false
+            ? new Date(root.nowMs).setHours(0, 0, 0, 0) : root.nowMs
+        return task && typeof task.due === "number" && isFinite(task.due) && task.due < limit
     }
     function overdueLabel(task) {
         if (!root.isOverdue(task)) return ""

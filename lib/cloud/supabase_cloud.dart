@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'session_store.dart';
+import 'task_cloud.dart';
 
 import 'package:http/http.dart' as http;
 
 /// Supabase Auth + PostgREST client. No service_role key, PostgreSQL password,
 /// user password is saved to preferences. Refresh tokens use an injected OS vault.
-class SupabaseCloud {
+class SupabaseCloud implements TaskCloud {
   SupabaseCloud({
     required String url,
     required this.publicKey,
@@ -62,6 +63,9 @@ class SupabaseCloud {
   String? _refreshToken;
   DateTime? _expiresAt;
   String? userId;
+  @override
+  String get identity => '$url|$userId';
+  @override
   bool get signedIn => userId != null && _refreshToken != null;
 
   Uri _uri(String path, [Map<String, String>? query]) =>
@@ -217,6 +221,7 @@ class SupabaseCloud {
     await _persist();
   }
 
+  @override
   Future<void> checkAccess() async {
     await _ensureToken();
     final response = await _client
@@ -238,8 +243,10 @@ class SupabaseCloud {
     }
   }
 
+  @override
   Future<List<Map<String, dynamic>>> readRows(String table) =>
       _readRows(table, '*');
+  @override
   Future<List<Map<String, dynamic>>> readVersions(String table) => _readRows(
     table,
     table == 'poulpoints_task_records'
@@ -283,6 +290,7 @@ class SupabaseCloud {
 
   /// Conditional update: a change based on stale revision cannot overwrite
   /// another device's recent edit. Unconditional UPSERT is intentionally banned.
+  @override
   Future<void> writeRecord({
     required String table,
     required String idColumn,
@@ -367,12 +375,12 @@ class SupabaseCloud {
     request.files.add(
       http.MultipartFile.fromBytes('file', bytes, filename: name),
     );
-    final response = await http.Response.fromStream(
-      await _client.send(request),
-    ).timeout(const Duration(seconds: 120));
+    final response = await http.Response.fromStream(await _client.send(request))
+        .timeout(const Duration(seconds: 120));
     _decode(response);
   }
 
+  @override
   void dispose() {
     signOut();
     if (_ownsClient) _client.close();

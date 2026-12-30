@@ -1,7 +1,12 @@
 import 'dart:async';
+
+import 'package:poul_synchro/account.dart';
+
 import '../cloud/cloud_sync.dart';
+import '../cloud/poul_cloud.dart';
 import '../cloud/supabase_cloud.dart';
 import '../cloud/session_store.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../storage/task_repository.dart';
@@ -14,13 +19,15 @@ class IntegrationRuntime {
   static final instance = IntegrationRuntime();
   IntegrationRuntime({
     PlatformBridge? bridge,
-    Future<TaskRepository>? repository,
+    this._repository,
     SessionStore? sessionStore,
     this.cloudFactory,
   }) : bridge = bridge ?? PlatformBridge(),
-       _repository = repository,
        sessionStore = sessionStore ?? SecureSessionStore();
   final PlatformBridge bridge;
+
+  /// The PoulApp account of this device, when the app was built with a server.
+  PoulAccount? account;
   final SessionStore sessionStore;
   final SupabaseCloud Function(String url, String key, SessionStore store)?
   cloudFactory;
@@ -43,7 +50,7 @@ class IntegrationRuntime {
       await process();
     } catch (_) {
       await bridge.reportWidgetError(
-        'Sauvegarde indisponible. Ouvrez Poulpoints pour vérifier vos données.',
+        'Sauvegarde indisponible. Ouvrez PoulPoints pour vérifier vos données.',
       );
     }
   }
@@ -62,6 +69,17 @@ class IntegrationRuntime {
     SupabaseCloud? cloud;
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (account case final account?) {
+        if (!account.signedIn) return;
+        final repo = await repository();
+        final result = await PoulCloud(account).synchronize(
+          local: await repo.load(prefs),
+          checkpoint: await repo.readCloudCheckpoint(),
+        );
+        await repo.saveCloud(result.snapshot, result.baseline.toJson());
+        await bridge.publish(projectTasks(result.snapshot.tasks));
+        return;
+      }
       final url = prefs.getString('poulpoints_supabase_url_v1') ?? '';
       final key = prefs.getString('poulpoints_supabase_public_key_v1') ?? '';
       if (url.isEmpty || key.isEmpty) return;
@@ -130,7 +148,7 @@ class IntegrationRuntime {
       }
     } catch (_) {
       await bridge.reportWidgetError(
-        'Validation en attente. Ouvrez Poulpoints pour vérifier vos données.',
+        'Validation en attente. Ouvrez PoulPoints pour vérifier vos données.',
       );
       rethrow;
     } finally {

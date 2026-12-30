@@ -1,0 +1,4 @@
+# Its own rules: this folder is a package shared by the Poulp apps.
+linter:
+  rules:
+    - unawaited_futures

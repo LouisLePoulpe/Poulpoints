@@ -51,7 +51,7 @@ void main() {
   });
 
   test('Version displayed in About corresponds to source release', () {
-    expect(poulpointsFullVersion, '0.8.8+29');
+    expect(poulpointsFullVersion, '0.9.0+30');
   });
 
   testWidgets('New date defaults to on-time reminder even without hour', (tester) async {
@@ -88,5 +88,16 @@ void main() {
     expect(result!.dueDate!.hour, 0);
     expect(result!.dueDate!.minute, 0);
     expect(result!.reminders, [0]);
+  });
+
+  test('A task for today without a time is not late before tomorrow', () {
+    final task = Task(
+      id: 'a',
+      title: 'Aujourd’hui',
+      list: 'Personnel',
+      dueDate: DateTime(2027, 3, 27),
+    );
+    expect(overdueLabel(task, DateTime(2027, 3, 27, 23, 59)), isNull);
+    expect(overdueLabel(task, DateTime(2027, 3, 28, 0, 1)), 'J+1');
   });
 }

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models.dart';
 import '../storage/task_repository.dart';
 import 'supabase_cloud.dart';
+import 'task_cloud.dart';
 
 /// Deterministic canonical encoding: PostgreSQL jsonb does not preserve the
 /// field insertion order from Dart maps.
@@ -104,12 +105,9 @@ class CloudSync {
 
   /// Produces an authenticated namespace. Changing the account while keeping
   /// this device's local snapshot is blocked to prevent cross-user data leaks.
-  static String identity(SupabaseCloud cloud) => '${cloud.url}|${cloud.userId}';
+  static String identity(TaskCloud cloud) => cloud.identity;
 
-  static CloudBaseline? loadBaseline(
-    SharedPreferences prefs,
-    SupabaseCloud cloud,
-  ) {
+  static CloudBaseline? loadBaseline(SharedPreferences prefs, TaskCloud cloud) {
     final wanted = identity(cloud);
     final bound = prefs.getString(identityKey);
     if (bound != null && bound != wanted) {
@@ -156,10 +154,20 @@ class CloudSync {
   /// conditional updates using revision CAS. Returns a local snapshot, but
   /// caller must save it transactionally before persisting `baseline`.
   static Future<CloudSyncResult> synchronize({
-    required SupabaseCloud cloud,
+    required TaskCloud cloud,
     required TaskSnapshot local,
     required CloudBaseline? baseline,
     Future<CloudDecision> Function(CloudConflict)? resolve,
+
+    /// With this, what can be settled without losing anything is: changing a
+    /// task here and deleting it there keeps the change. Joins two versions of a task changed on two devices: what it was, what
+    /// it is here, what it is there. Null: the person chooses.
+    Task? Function(
+      Map<String, dynamic> base,
+      Map<String, dynamic> here,
+      Map<String, dynamic> there,
+    )?
+    merge,
   }) async {
     await cloud.checkAccess();
     if (baseline != null && _localMatches(local, baseline)) {
@@ -201,7 +209,7 @@ class CloudSync {
       ...?baseline?.tasks.keys,
     }.toList()..sort();
     for (final id in taskIds) {
-      final task = localTasks[id];
+      var task = localTasks[id];
       // Absence and a remote tombstone both mean no task. Repair a missing
       // local tombstone before planning, including when the checkpoint is old.
       final remote = remoteTasks[id];
@@ -219,6 +227,32 @@ class CloudSync {
       final remoteSig = remote?.taskSignature;
       final baseSig = baseline?.tasks[id]?.signature;
       var action = decideChange(localSig, remoteSig, baseSig);
+      if (action == CloudDecision.conflict &&
+          merge != null &&
+          task != null &&
+          remote != null &&
+          !remote.deleted &&
+          (baseSig?.startsWith('{') ?? false)) {
+        final joined = merge(
+          Map<String, dynamic>.from(jsonDecode(baseSig!) as Map),
+          task.toJson(),
+          remote.payload,
+        );
+        if (joined != null) {
+          task = localTasks[id] = joined;
+          localSig = canonicalJson(joined.toJson());
+          action = localSig == remoteSig
+              ? CloudDecision.unchanged
+              : CloudDecision.push;
+        }
+      }
+      if (action == CloudDecision.conflict && merge != null) {
+        if (localSig == '#deleted' && remote?.deleted == false) {
+          action = CloudDecision.pull;
+        } else if (task != null && remote?.deleted == true) {
+          action = CloudDecision.push;
+        }
+      }
       if (action == CloudDecision.conflict && resolve != null) {
         action = await resolve(
           CloudConflict(
@@ -345,6 +379,10 @@ class CloudSync {
         final existing = remoteProjects[project];
         if (existing == null) {
           projectWrites.add(_CloudWrite(project, false, const {}, null));
+        } else if (existing.deleted && merge != null) {
+          projectWrites
+            ..removeWhere((w) => w.id == project)
+            ..add(_CloudWrite(project, false, const {}, existing.revision));
         } else if (existing.deleted) {
           throw CloudException(
             'Le projet $project a été supprimé dans le cloud.',
@@ -466,7 +504,7 @@ class CloudSync {
   }
 
   static Future<Map<String, _CloudRow>> _loadRemote(
-    SupabaseCloud cloud,
+    TaskCloud cloud,
     String table,
     String idColumn,
   ) async {
