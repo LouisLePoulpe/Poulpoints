@@ -43,6 +43,12 @@ class FakeEurobase {
   static Future<FakeEurobase> start({int port = 0}) async {
     final f = FakeEurobase._(await HttpServer.bind('127.0.0.1', port));
     f._server.listen((q) async {
+      // For PoulPécule in a browser.
+      q.response.headers
+        ..set('access-control-allow-origin', '*')
+        ..set('access-control-allow-headers', '*, authorization')
+        ..set('access-control-allow-methods', '*');
+      if (q.method == 'OPTIONS') return q.response.close();
       try {
         await f._handle(q);
       } catch (e, s) {

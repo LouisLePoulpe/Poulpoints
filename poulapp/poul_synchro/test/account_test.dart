@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart' hide Mac;
 import 'package:poul_synchro/account.dart';
@@ -72,6 +73,21 @@ void main() {
       }
       expect(() => AccountKey.fromRescue('hello'), throwsFormatException);
       expect(() => AccountKey.fromRescue(''), throwsFormatException);
+    });
+
+    test('the same when the web page did the long computation', () {
+      const mail = ' Camille@Exemple.FR ', pass = 'une phrase fictive';
+      final elsewhere = pbkdf2(
+        utf8.encode(pass),
+        utf8.encode(AccountKey.saltFor(mail)),
+        2,
+        length: AccountKey.size,
+      );
+      final key = AccountKey.fromBytes(elsewhere);
+      final here = AccountKey.fromPassword(mail, pass, iterations: 2);
+      expect(key.serverPassword, here.serverPassword);
+      expect(key.rescue, here.rescue);
+      expect(() => AccountKey.fromBytes(Uint8List(3)), throwsFormatException);
     });
 
     test('the two keys differ, and depend on the address', () {

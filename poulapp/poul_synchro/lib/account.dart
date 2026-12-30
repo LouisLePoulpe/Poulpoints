@@ -26,15 +26,24 @@ class AccountKey {
   factory AccountKey.fromPassword(
     String email,
     String password, {
-    int iterations = 600000,
+    int iterations = iterations,
   }) => AccountKey._(
     pbkdf2(
       utf8.encode(password),
-      utf8.encode('poulapp|1|${tidyEmail(email)}'),
+      utf8.encode(saltFor(email)),
       iterations,
-      length: _size,
+      length: size,
     ),
   );
+
+  /// Computed elsewhere, from [saltFor], [iterations] and [size].
+  factory AccountKey.fromBytes(Uint8List bytes) {
+    if (bytes.length != size) throw const FormatException('account key');
+    return AccountKey._(bytes);
+  }
+
+  static const iterations = 600000, size = 20;
+  static String saltFor(String email) => 'poulapp|1|${tidyEmail(email)}';
 
   /// Dashes, spaces, case and look-alike letters do not matter.
   factory AccountKey.fromRescue(String text) {
@@ -50,9 +59,9 @@ class AccountKey {
       if (v < 0) throw const FormatException('rescue key');
       bits = (bits << 5) | BigInt.from(v);
     }
-    final bytes = Uint8List(_size);
+    final bytes = Uint8List(size);
     var rest = bits >> 20;
-    for (var i = _size - 1; i >= 0; i--) {
+    for (var i = size - 1; i >= 0; i--) {
       bytes[i] = (rest & BigInt.from(255)).toInt();
       rest >>= 8;
     }
@@ -61,8 +70,6 @@ class AccountKey {
       throw const FormatException('rescue key');
     return key;
   }
-
-  static const _size = 20;
 
   /// Without I, L, O and U, which are easily misread.
   static const _letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -466,6 +473,9 @@ class PoulAccount {
       },
     )..start();
   }
+
+  /// Told at once of what changes elsewhere.
+  bool get connected => _live?.connected ?? false;
 
   Future<void> stop() async {
     await _live?.stop();

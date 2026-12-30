@@ -513,6 +513,9 @@ class EurobaseLive {
   int _failures = 0;
   bool _on = false;
 
+  /// Whether the server would tell about a change right now.
+  bool connected = false;
+
   void start() {
     if (_on) return;
     _on = true;
@@ -564,6 +567,7 @@ class EurobaseLive {
         if (j is! Map) continue;
         if (j['action'] == 'subscribed') {
           _failures = 0;
+          connected = true;
           onConnected?.call();
         }
         final r = j['record'];
@@ -580,6 +584,7 @@ class EurobaseLive {
       // Offline, or the server let go: tried again below.
     }
     if (identical(_socket, s)) _socket = null;
+    connected = false;
     if (!_on) return;
     final wait = min(30000, 1000 << min(_failures++, 5));
     _again = Timer(
@@ -636,6 +641,7 @@ class LiveSync {
   }
 
   late final EurobaseLive _live;
+  bool get connected => _live.connected;
   final Map<Replica, Timer> _timers = {};
   final Map<Replica, int> _failures = {};
   final Set<Replica> _bellDue = {};
