@@ -289,6 +289,35 @@ void main() {
     });
   }
 
+  testWidgets('the octopus, and only it, is kept for the other apps', (
+    tester,
+  ) async {
+    await serve(tester);
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = FileAccountStore(dir);
+    final account = device();
+    shareLook(account, store);
+    expect(store.read('look'), isNull);
+    await tester.runAsync(
+      () => account.create(
+        email: 'a@example.com',
+        password: 'le bon mot',
+        name: 'Alix',
+        look: 'hat=cap',
+      ),
+    );
+    await tester.pump();
+    expect(store.read('look'), '{"look":"hat=cap"}');
+    account.changeLook('hat=beanie');
+    await tester.pump();
+    expect(store.read('look'), '{"look":"hat=beanie"}');
+    await tester.runAsync(account.signOut);
+    await tester.pump();
+    expect(store.read('look'), isNull);
+    await close(tester, [account]);
+  });
+
   test('files: kept, replaced whole, deleted', () {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));

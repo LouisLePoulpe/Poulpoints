@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -23,11 +24,24 @@ PoulAccount? openPoulAccount(Directory support) {
   );
 }
 
-PoulAccount poulAccountOn(Eurobase api, Directory support) => PoulAccount(
-  api,
-  FileAccountStore(Directory('${support.path}/partage')),
-  derive: _derive,
-)..open();
+PoulAccount poulAccountOn(Eurobase api, Directory support) {
+  final store = FileAccountStore(Directory('${support.path}/partage'));
+  final account = PoulAccount(api, store, derive: _derive)..open();
+  shareLook(account, store);
+  return account;
+}
+
+/// Keeps the drawing of the octopus, and nothing else, where `LookProvider`
+/// can give it to the apps of the family that have no account of their own.
+void shareLook(PoulAccount account, AccountStore store) {
+  void write() {
+    final look = account.signedIn ? jsonEncode({'look': account.look}) : null;
+    if (store.read('look') != look) store.write('look', look);
+  }
+
+  write();
+  account.changes.listen((_) => write());
+}
 
 /// Half a second of computing, away from the screen.
 Future<AccountKey> _derive(String email, String password) =>
