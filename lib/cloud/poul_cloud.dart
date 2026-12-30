@@ -52,19 +52,50 @@ class PoulCloud implements TaskCloud {
     if (!signedIn) throw const CloudException('Compte PoulApp non connecté.');
   }
 
-  /// What was last exchanged, out of what the storage remembers. Tasks that
-  /// came from another server start afresh here; those of another PoulApp
-  /// account are never mixed with this one's.
+  /// What was last exchanged, out of what the storage remembers. Those of
+  /// another PoulApp account are never mixed with this one's.
   CloudBaseline? baseline(Map<String, dynamic>? checkpoint) {
     if (checkpoint == null) return null;
     final saved = CloudBaseline.fromJson(checkpoint);
     if (saved.identity == identity) return saved;
-    if (!saved.identity.startsWith('poulapp|')) return null;
+    if (!saved.identity.startsWith('poulapp|')) return _moved(saved);
     throw const CloudException(
       'Les tâches de cet appareil viennent d’un autre compte PoulApp. '
       'Reconnecte ce compte-là, ou efface les données de PoulPoints.',
       statusCode: 403,
     );
+  }
+
+  /// Tasks that came from the previous server. What is not in this space yet
+  /// is new to it; for the rest, two devices that shared a task there know
+  /// which of them changed it since, and nobody is asked to choose for
+  /// nothing.
+  CloudBaseline _moved(CloudBaseline saved) => CloudBaseline(
+    identity: identity,
+    tasks: {
+      for (final MapEntry(key: id, value: entry) in saved.tasks.entries)
+        if (_row('poulpoints_task_records', id) case final row?)
+          id: _isOlder(row, entry)
+              // That device had missed the last exchanges: ours is newer.
+              ? CloudBaselineEntry(
+                  canonicalJson(row['payload']),
+                  row['revision'] as int,
+                )
+              : entry,
+    },
+    projects: {
+      for (final MapEntry(key: id, value: entry) in saved.projects.entries)
+        if (_row('poulpoints_project_records', id) != null) id: entry,
+    },
+  );
+
+  static bool _isOlder(Map<String, dynamic> row, CloudBaselineEntry entry) {
+    if (row['deleted'] == true || !entry.signature.startsWith('{')) {
+      return false;
+    }
+    int date(Object? task) =>
+        ((task! as Map)['updatedAt'] as num?)?.toInt() ?? 0;
+    return date(row['payload']) < date(jsonDecode(entry.signature));
   }
 
   /// One whole synchronization: what the other devices wrote, the merge, then

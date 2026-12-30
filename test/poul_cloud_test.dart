@@ -305,6 +305,71 @@ void main() {
     expect(a.titles, ['Garage']);
   });
 
+  test('two devices alike through the previous server: nothing twice, '
+      'nothing lost', () async {
+    final (a, b) = await pair();
+    for (final d in [a, b]) {
+      for (final (id, title) in [
+        ('1', 'Garage'),
+        ('2', 'Pain'),
+        ('5', 'Annulée'),
+      ]) {
+        await d.put(full(id, title));
+      }
+      await d.repository.saveCloud(
+        d.now,
+        CloudBaseline(
+          identity: 'https://example.supabase.co|42',
+          tasks: {
+            for (final t in d.now.tasks)
+              t.id: CloudBaselineEntry(canonicalJson(t.toJson()), 3),
+          },
+          projects: {'Personnel': CloudBaselineEntry('#active', 1)},
+        ).toJson(),
+      );
+    }
+    // Then each of them adds something before joining the account.
+    await a.put(full('3', 'Piscine'));
+    await b.put(full('4', 'Dentiste'));
+    await b.put(b.task('2').copyWith(title: 'Pain complet'));
+    await a.delete('5');
+    for (var i = 0; i < 2; i++) {
+      await a.sync();
+      await b.sync();
+    }
+    for (final d in [a, b]) {
+      expect(d.titles, ['Dentiste', 'Garage', 'Pain complet', 'Piscine']);
+      expect(d.now.projects, containsAll(['Personnel']));
+    }
+  });
+
+  test('a device that missed the last exchanges with the previous server '
+      'does not bring old tasks back', () async {
+    final (late, ahead) = await pair();
+    Future<void> shared(Device d) => d.repository.saveCloud(
+      d.now,
+      CloudBaseline(
+        identity: 'https://example.supabase.co|42',
+        tasks: {
+          for (final t in d.now.tasks)
+            t.id: CloudBaselineEntry(canonicalJson(t.toJson()), 3),
+        },
+        projects: {'Personnel': CloudBaselineEntry('#active', 1)},
+      ).toJson(),
+    );
+    final before = full('1', 'Garage');
+    await late.put(before);
+    await ahead.put(before);
+    await shared(late);
+    await ahead.put(before.copyWith(title: 'Garage mardi'));
+    await shared(ahead);
+    for (final d in [late, ahead, late]) {
+      await d.sync();
+    }
+    expect(ahead.titles, ['Garage mardi']);
+    expect(late.titles, ['Garage mardi']);
+  });
+
   test('tasks that were on the previous server are sent to this one', () async {
     final (a, b) = await pair();
     await a.put(full('t', 'Garage'));
