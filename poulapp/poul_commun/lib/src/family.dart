@@ -63,6 +63,20 @@ class PoulFamily {
     }
   }
 
+  /// Copies a secret. Android is told that it is one, so as not to show it.
+  Future<void> copySecret(String text) async {
+    if (_supported) {
+      try {
+        return await _channel.invokeMethod<void>('copySecret', text);
+      } on PlatformException {
+        // Copied like any other text, below.
+      } on MissingPluginException {
+        // The same.
+      }
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+  }
+
   /// Calls [show] when another app opens this one on something, now or later.
   void onItem(void Function(String item) show) {
     if (!_supported) return;

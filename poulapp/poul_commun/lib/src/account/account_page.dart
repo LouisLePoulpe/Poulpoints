@@ -296,7 +296,7 @@ class _SignedIn extends StatelessWidget {
         ...extras,
         PoulRow(
           title: 'Clé de secours',
-          subtitle: 'À noter sur papier, si tu oublies ton mot de passe',
+          subtitle: 'La revoir, la copier ou la noter à nouveau',
           leading: const Icon(Icons.key_outlined),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => Navigator.of(context).push(
@@ -714,7 +714,8 @@ class _Problem extends StatelessWidget {
   );
 }
 
-/// The rescue key, to write down. Shown right after the account is created.
+/// The rescue key, to write down or to copy. Shown right after the account is
+/// created, then from the profile.
 class RescueKeyPage extends StatefulWidget {
   const RescueKeyPage({super.key, required this.rescueKey, this.first = false});
   final String rescueKey;
@@ -726,6 +727,12 @@ class RescueKeyPage extends StatefulWidget {
 
 class _RescueKeyPageState extends State<RescueKeyPage> {
   late bool _shown = widget.first;
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await const PoulFamily().copySecret(widget.rescueKey);
+    if (mounted) setState(() => _copied = true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -739,7 +746,7 @@ class _RescueKeyPageState extends State<RescueKeyPage> {
         padding: _pagePadding,
         children: [
           Text(
-            'Note-la sur papier, dans un endroit sûr.',
+            'Garde-la dans un endroit sûr, sur papier ou dans ton gestionnaire de mots de passe.',
             style: PoulText.title(22, weight: FontWeight.w700, color: c.ink),
           ),
           const SizedBox(height: 8),
@@ -784,12 +791,31 @@ class _RescueKeyPageState extends State<RescueKeyPage> {
                     ),
                   ),
           ),
-          const SizedBox(height: 16),
-          if (widget.first)
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _copy,
+            icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
+            label: Text(_copied ? 'Clé copiée' : 'Copier la clé'),
+          ),
+          if (_copied)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  'Colle-la maintenant dans un endroit sûr : elle reste dans le presse-papiers jusqu’à ce que tu copies autre chose.',
+                  textAlign: TextAlign.center,
+                  style: PoulText.body(15, color: c.muted),
+                ),
+              ),
+            ),
+          if (widget.first) ...[
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Je l’ai notée'),
+              child: const Text('Je l’ai gardée'),
             ),
+          ],
         ],
       ),
     );

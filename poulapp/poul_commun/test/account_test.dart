@@ -68,6 +68,14 @@ void main() {
   testWidgets('create an account with its octopus, then the rescue key', (
     tester,
   ) async {
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('fr.poulapp/family'),
+      (call) async {
+        if (call.method == 'copySecret') copied.add(call.arguments);
+        return null;
+      },
+    );
     await serve(tester);
     final account = device();
     await tester.pumpWidget(
@@ -126,15 +134,41 @@ void main() {
     await tester.pumpAndSettle();
     await capture(tester, 'compte-3-creation');
     await press(tester, find.widgetWithText(FilledButton, 'Créer mon compte'));
-    await until(tester, () => find.text('Je l’ai notée').evaluate().isNotEmpty);
+    await until(
+      tester,
+      () => find.text('Je l’ai gardée').evaluate().isNotEmpty,
+    );
     await tester.pumpAndSettle();
     expect(find.text(account.rescueKey.split('-').first), findsWidgets);
     await capture(tester, 'compte-4-cle');
-    await tester.tap(find.text('Je l’ai notée'));
+    await tester.tap(find.text('Copier la clé'));
+    await tester.pumpAndSettle();
+    expect(copied, [account.rescueKey]);
+    expect(find.text('Clé copiée'), findsOneWidget);
+    await capture(tester, 'compte-4-cle-copiee');
+    await tester.tap(find.text('Je l’ai gardée'));
     await tester.pumpAndSettle();
     expect(find.text('Louis'), findsOneWidget);
     await until(tester, () => find.text('À jour').evaluate().isNotEmpty);
     await capture(tester, 'compte-5-profil');
+
+    // Later, from the profile: hidden at first, copied without showing it.
+    copied.clear();
+    await tester.ensureVisible(find.text('Clé de secours'));
+    await tester.tap(find.text('Clé de secours'));
+    await tester.pumpAndSettle();
+    expect(find.text(account.rescueKey.split('-').first), findsNothing);
+    await capture(tester, 'compte-6-cle-profil');
+    await tester.tap(find.text('Copier la clé'));
+    await tester.pumpAndSettle();
+    expect(copied, [account.rescueKey]);
+    expect(find.text(account.rescueKey.split('-').first), findsNothing);
+    await tester.tap(find.text('Afficher la clé'));
+    await tester.pumpAndSettle();
+    expect(find.text(account.rescueKey.split('-').first), findsWidgets);
+    expect(find.text('Je l’ai gardée'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(account.poulpe[LookPart.color], 'coral');
     expect(account.poulpe[LookPart.hair], 'curly');
     await close(tester, [account]);
@@ -222,6 +256,40 @@ void main() {
     expect(second.name, 'Ana');
     debugDefaultTargetPlatformOverride = null;
     await close(tester, [first, second]);
+  });
+
+  testWidgets('Android is told that the copied key is a secret', (
+    tester,
+  ) async {
+    usePhone(tester);
+    final calls = <MethodCall>[], plain = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var knows = true;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('fr.poulapp/family'),
+      (call) async {
+        calls.add(call);
+        if (!knows) throw PlatformException(code: 'error');
+        return null;
+      },
+    );
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') plain.add(call);
+      return null;
+    });
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(app(const RescueKeyPage(rescueKey: 'ABCD-EFGH')));
+    await tester.tap(find.text('Copier la clé'));
+    await tester.pumpAndSettle();
+    expect(calls.single.method, 'copySecret');
+    expect(calls.single.arguments, 'ABCD-EFGH');
+    expect(plain, isEmpty);
+    // Refused: copied like any other text rather than not at all.
+    knows = false;
+    await tester.tap(find.text('Clé copiée'));
+    await tester.pumpAndSettle();
+    expect((plain.single.arguments as Map)['text'], 'ABCD-EFGH');
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('workshop: at random, undo, leave without keeping', (

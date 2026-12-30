@@ -2,9 +2,12 @@ package fr.poulapp.commun
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.PersistableBundle
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -41,8 +44,21 @@ class PoulCommunPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
                 item = null
             }
             "askAccount" -> askAccount(call.argument("package")!!, result)
+            "copySecret" -> {
+                copySecret(call.arguments()!!)
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
+    }
+
+    /** Android 13 and later hide what is marked so from the preview of the copy. */
+    private fun copySecret(text: String) {
+        val clip = ClipData.newPlainText("PoulApp", text)
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
     private fun open(name: String, item: String?): Boolean {
