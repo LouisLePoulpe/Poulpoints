@@ -74,6 +74,16 @@ void main() {
       'the task reached the other device',
     );
 
+    // The other apps of the family see it too, and that it is done.
+    Iterable<bool> seen() => [
+      for (final link in there.links())
+        if (link.title == 'Sortir le chien') link.done,
+    ];
+    await until(() => seen().length == 1, 'the other apps know the task');
+    expect(seen(), [false]);
+    await tester.tap(find.bySemanticsLabel('Terminer « Sortir le chien »'));
+    await until(() => seen().single, 'the other apps see it done');
+
     // From there to here, without touching anything.
     await tester.runAsync(() async {
       there.editOwn(

@@ -11,6 +11,7 @@ export 'src/art/look.dart';
 export 'src/art/poulpe.dart' hide parsePath;
 export 'src/family.dart';
 export 'src/licenses.dart';
+export 'src/links.dart';
 export 'src/theme/poul_theme.dart';
 export 'src/theme/waves.dart';
 export 'src/widgets/family_page.dart';

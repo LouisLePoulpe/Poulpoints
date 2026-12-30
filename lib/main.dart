@@ -21,6 +21,7 @@ import 'models.dart';
 import 'deadline_status.dart';
 import 'app_metadata.dart';
 import 'default_project.dart';
+import 'integration/family_links.dart';
 import 'integration/platform_bridge.dart';
 import 'integration/projection.dart';
 import 'integration/runtime.dart';
@@ -234,18 +235,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         if (command['action'] == 'open-task') {
           await _bridge.ack(token);
           if (!mounted) return;
-          final matches = _tasks.where((task) => task.id == command['id']);
-          if (matches.isEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Cette tâche n’est plus disponible.'),
-              ),
-            );
-          } else if (MediaQuery.sizeOf(context).width >= 850) {
-            setState(() => _selectedTask = matches.first);
-          } else {
-            await _showTaskDetails(matches.first);
-          }
+          await _openTask(command['id'] as String);
           continue;
         }
         if (command['action'] == 'new') {
@@ -303,6 +293,20 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       }
     } finally {
       _readingCommands = false;
+    }
+  }
+
+  /// Asked by a widget, a reminder or another app of the family.
+  Future<void> _openTask(String id) async {
+    final matches = _tasks.where((task) => task.id == id);
+    if (matches.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cette tâche n’est plus disponible.')),
+      );
+    } else if (MediaQuery.sizeOf(context).width >= 850) {
+      setState(() => _selectedTask = matches.first);
+    } else {
+      await _showTaskDetails(matches.first);
     }
   }
 
@@ -489,6 +493,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       await _publishIntegration(data);
       await _readWidgetCommands();
       await _restoreCloudSession();
+      const PoulFamily().onItem((id) {
+        if (mounted && !_editorOpen) unawaited(_openTask(id));
+      });
     } catch (error) {
       if (mounted) {
         setState(
@@ -941,6 +948,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       _cloudReadyForAuto = true;
       _cloudChoice = false;
       succeeded = true;
+      if (widget.account case final account? when account.signedIn) {
+        publishTasks(account, nextSnapshot.tasks);
+      }
       if (mounted) {
         setState(() {
           _cloudStatus = 'Synchronisé à ${TimeOfDay.now().format(context)}';

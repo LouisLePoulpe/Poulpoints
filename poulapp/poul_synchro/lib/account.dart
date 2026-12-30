@@ -283,7 +283,7 @@ class PoulAccount {
     await api.signUp(tidyEmail(email), key.serverPassword);
     await _enter(email, key);
     personal.put('profile', 'me', {'name': name.trim(), 'look': look});
-    await _sendNow();
+    await sendNow();
   });
 
   Future<void> signIn(String email, String password) =>
@@ -398,7 +398,7 @@ class PoulAccount {
     }
     await stop();
     try {
-      if (personal.hasUnsent) await _sendNow();
+      if (personal.hasUnsent) await sendNow();
     } catch (_) {}
     try {
       await api.signOut();
@@ -568,7 +568,9 @@ class PoulAccount {
   void changeLook(String look) =>
       edit((p) => p.put('profile', 'me', {'look': look}));
 
-  Future<void> _sendNow() async {
+  /// Exchanges the personal space once: for work done while the app is not on
+  /// screen, when nothing is followed live.
+  Future<void> sendNow() async {
     await personal.sync(EurobaseStore(api, personal.space.id));
     try {
       await EurobaseLive.ring(api, personal.space.id, personal.device);

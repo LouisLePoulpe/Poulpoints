@@ -10,6 +10,7 @@ import '../cloud/session_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../storage/task_repository.dart';
+import 'family_links.dart';
 import 'platform_bridge.dart';
 import 'projection.dart';
 
@@ -78,6 +79,8 @@ class IntegrationRuntime {
         );
         await repo.saveCloud(result.snapshot, result.baseline.toJson());
         await bridge.publish(projectTasks(result.snapshot.tasks));
+        publishTasks(account, result.snapshot.tasks);
+        if (account.personal.hasUnsent) await account.sendNow();
         return;
       }
       final url = prefs.getString('poulpoints_supabase_url_v1') ?? '';
