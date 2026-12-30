@@ -340,6 +340,8 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
 
   /// What remains of a high card when it goes: enough to have read it.
   static const _left = 120.0;
+  static double _edge(double height) =>
+      max(min(height * .35, 20), height - _left);
 
   @override
   void didChangeDependencies() {
@@ -423,7 +425,7 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
     }
     final height = box.size.height;
     // A little margin, so that a finger that trembles does not play with it.
-    final edge = max(min(height * .35, 20), height - _left) - (_up ? 6 : 0);
+    final edge = _edge(height) - (_up ? 6 : 0);
     final up = past > edge && !_read && !_inUse;
     if (first) {
       box.start(past);
@@ -597,9 +599,11 @@ class _RenderFlight extends RenderProxyBox {
         : up
         ? _pose(_off, Curves.easeIn.transform(t), center, side)
         : _pose(_down, Curves.easeOut.transform(1 - t), center, side);
+    // Scrolled fast, it goes up with the page: the title stays readable.
+    final fade = 1 - (_past - _FlyState._edge(size.height) - 20) / 100;
     context.pushOpacity(
       offset,
-      (opacity.clamp(0, 1) * 255).round(),
+      (opacity.clamp(0, 1) * fade.clamp(0, 1) * 255).round(),
       (context, offset) => context.pushTransform(
         needsCompositing,
         offset,

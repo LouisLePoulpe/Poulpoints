@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poul_commun/poul_commun.dart';
 import 'package:poul_commun/testing.dart';
@@ -107,6 +108,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     await tester.pump(const Duration(milliseconds: 60));
     await capture(tester, 'envol-5-sombre');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('scrolled fast, nothing hides the title', (tester) async {
+    usePhone(tester);
+    await tester.pumpWidget(page(list()));
+    scrollTo(tester, 12 + 60.0 * 4);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.hasRunningAnimations, isTrue);
+    await capture(tester, 'envol-9-vite');
+    // Four rows fly; the two that are far over the line do not show any more.
+    // (The layers of Flutter's page transitions are opaque.)
+    final seen = [
+      for (final layer in tester.layers.whereType<OpacityLayer>())
+        if (layer.alpha! < 255) layer.alpha!,
+    ]..sort();
+    expect(seen, [0, 0, inInclusiveRange(1, 80), greaterThan(150)]);
     await tester.pumpAndSettle();
   });
 
