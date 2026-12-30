@@ -73,7 +73,7 @@ def notify_due(snapshot, delivered, now_ms, notify):
 def notify(task):
     # Argument array: titles and lists are never interpreted by a shell.
     import html
-    result = subprocess.run(["notify-send", "--app-name=Poulpoints", "--icon="+str(ROOT/"logo.png"), "--", html.escape(task["title"]), html.escape(task["list"])], timeout=10, check=False)
+    result = subprocess.run(["notify-send", "--app-name=PoulPoints", "--icon="+str(ROOT/"logo.png"), "--", html.escape(task["title"]), html.escape(task["list"])], timeout=10, check=False)
     return result.returncode == 0
 
 def watch():

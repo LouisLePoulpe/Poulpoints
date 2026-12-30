@@ -115,6 +115,7 @@ class _SignedOutState extends State<_SignedOut> {
     final c = PoulColors.of(context);
     return PoulList(
       padding: _pagePadding,
+      maxWidth: 620,
       children: [
         const Center(child: Poulpe(null, size: 150)),
         const SizedBox(height: 12),
@@ -247,6 +248,7 @@ class _SignedIn extends StatelessWidget {
     final name = account.name;
     return PoulList(
       padding: _pagePadding,
+      maxWidth: 620,
       children: [
         Center(
           child: InkResponse(
@@ -448,6 +450,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
       child: AutofillGroup(
         child: PoulList(
           padding: _pagePadding,
+          maxWidth: 620,
           children: [
             Center(
               child: PersonPoulpe(
@@ -573,6 +576,7 @@ class _SignInPageState extends State<SignInPage> {
       child: AutofillGroup(
         child: PoulList(
           padding: _pagePadding,
+          maxWidth: 620,
           children: [
             const Center(child: Poulpe(null, size: 120)),
             const SizedBox(height: 16),
@@ -744,6 +748,7 @@ class _RescueKeyPageState extends State<RescueKeyPage> {
       ),
       body: PoulList(
         padding: _pagePadding,
+        maxWidth: 620,
         children: [
           Text(
             'Garde-la dans un endroit sûr, sur papier ou dans ton gestionnaire de mots de passe.',

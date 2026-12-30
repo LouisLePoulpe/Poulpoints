@@ -741,7 +741,11 @@ class _TaskEditorState extends State<TaskEditor> {
       title: Text(heading),
       content: SizedBox(
         width: 480,
-        child: SingleChildScrollView(child: fields),
+        child: SingleChildScrollView(
+          // Room for the label on the outline of the first field.
+          padding: const EdgeInsets.only(top: 8),
+          child: fields,
+        ),
       ),
       actions: [
         TextButton(

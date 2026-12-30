@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PoulPoints
+GenericName=Tâches
+Comment=Tes tâches et tes rappels
+Icon=org.poulapp.poulpoints
+Exec=poulpoints
+Terminal=false
+Categories=Office;
+Keywords=tâches;rappels;projets;
+StartupWMClass=com.example.poulpoints

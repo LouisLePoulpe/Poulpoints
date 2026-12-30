@@ -58,14 +58,16 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "poulpoints");
+    gtk_header_bar_set_title(header_bar, "PoulPoints");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "poulpoints");
+    gtk_window_set_title(window, "PoulPoints");
   }
 
   gtk_window_set_default_size(window, 1280, 720);
+  // From the menu entry's icon theme (linux/packaging/icons).
+  gtk_window_set_icon_name(window, "org.poulapp.poulpoints");
   g_signal_connect(window, "delete-event", G_CALLBACK(hide_window), self);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();

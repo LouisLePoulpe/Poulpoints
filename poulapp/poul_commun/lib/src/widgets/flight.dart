@@ -128,6 +128,7 @@ class PoulList extends StatelessWidget {
   const PoulList({
     super.key,
     this.padding,
+    this.maxWidth,
     this.controller,
     this.keyboardDismissBehavior,
     required List<Widget> this.children,
@@ -137,6 +138,7 @@ class PoulList extends StatelessWidget {
   const PoulList.builder({
     super.key,
     this.padding,
+    this.maxWidth,
     this.controller,
     this.keyboardDismissBehavior,
     required int this.itemCount,
@@ -144,6 +146,9 @@ class PoulList extends StatelessWidget {
   }) : children = null;
 
   final EdgeInsets? padding;
+
+  /// On a wide screen, a column in the middle rather than long buttons.
+  final double? maxWidth;
   final ScrollController? controller;
   final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
   final List<Widget>? children;
@@ -152,31 +157,40 @@ class PoulList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Without a padding, a [ListView] keeps clear of the system bars.
+    final around =
+        padding ??
+        EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom);
     return PoulScroll(
       controller: controller,
       keyboardDismissBehavior: keyboardDismissBehavior,
       semanticChildCount: children?.length ?? itemCount,
       slivers: [
-        SliverPadding(
-          // Without a padding, a [ListView] keeps clear of the system bars.
-          padding:
-              padding ??
-              EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-          sliver: children != null
-              ? SliverList.list(
-                  children: [
-                    for (final (index, child) in children!.indexed)
-                      Fly.item(index, child),
-                  ],
-                )
-              : SliverList.builder(
-                  itemCount: itemCount,
-                  itemBuilder: (context, index) =>
-                      switch (itemBuilder!(context, index)) {
-                        final child? => Fly.item(index, child),
-                        null => null,
-                      },
+        SliverLayoutBuilder(
+          builder: (context, constraints) => SliverPadding(
+            padding:
+                around +
+                EdgeInsets.symmetric(
+                  horizontal: maxWidth == null
+                      ? 0
+                      : max(0, (constraints.crossAxisExtent - maxWidth!) / 2),
                 ),
+            sliver: children != null
+                ? SliverList.list(
+                    children: [
+                      for (final (index, child) in children!.indexed)
+                        Fly.item(index, child),
+                    ],
+                  )
+                : SliverList.builder(
+                    itemCount: itemCount,
+                    itemBuilder: (context, index) =>
+                        switch (itemBuilder!(context, index)) {
+                          final child? => Fly.item(index, child),
+                          null => null,
+                        },
+                  ),
+          ),
         ),
       ],
     );
