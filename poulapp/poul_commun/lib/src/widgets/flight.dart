@@ -327,7 +327,9 @@ class _RenderDeck extends RenderProxyBox {
 }
 
 /// Takes off as a whole when it is scrolled over the line, lands when it comes
-/// back. Does nothing out of a [PoulScroll] under a header.
+/// back: what a screen reader goes to is brought back below the line. Android
+/// does not tell a screen reader from an automatic clicker or an app blocker
+/// ([MediaQueryData.accessibleNavigation]), so nothing depends on it. Does nothing out of a [PoulScroll] under a header.
 class Fly extends StatefulWidget {
   const Fly({super.key, this.toLeft = false, required this.child});
 
@@ -365,8 +367,12 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
   int _inner = 0;
   bool _up = false, _calm = false, _waiting = false, _placed = false;
 
-  /// A screen reader goes through the page: nothing leaves.
-  bool _read = false;
+  /// A screen reader went to something in it: it stays as long as it is there.
+  bool _asked = false;
+  void _show() {
+    _asked = true;
+    _look();
+  }
 
   /// What remains of a high card when it goes: enough to have read it.
   static const _left = 120.0;
@@ -377,7 +383,6 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _calm = MediaQuery.disableAnimationsOf(context);
-    _read = MediaQuery.accessibleNavigationOf(context);
     _flight
       ..duration = Duration(milliseconds: _calm ? 120 : 380)
       ..reverseDuration = Duration(milliseconds: _calm ? 120 : 430);
@@ -455,9 +460,19 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
       return;
     }
     final height = box.size.height;
+    if (_asked && (past <= 0 || past >= height)) {
+      _asked = false;
+      if (past > 0) {
+        // Out of sight, as in any page: nothing to see leaving.
+        _up = box.up = true;
+        box.past = past;
+        _flight.value = 1;
+        return;
+      }
+    }
     // A little margin, so that a finger that trembles does not play with it.
     final edge = _edge(height) - (_up ? 6 : 0);
-    final up = past > edge && !_read && !_inUse;
+    final up = past > edge && !_asked && !_inUse;
     if (!_placed) {
       _placed = true;
       box.start(past);
@@ -481,6 +496,7 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
             toLeft: widget.toLeft,
             calm: _calm,
             onFirstPaint: _look,
+            onAsked: _show,
             child: widget.child,
           ),
         );
@@ -492,16 +508,17 @@ class _Flight extends SingleChildRenderObjectWidget {
     required this.toLeft,
     required this.calm,
     required this.onFirstPaint,
+    required this.onAsked,
     super.child,
   });
 
   final AnimationController flight;
   final bool toLeft, calm;
-  final VoidCallback onFirstPaint;
+  final VoidCallback onFirstPaint, onAsked;
 
   @override
   _RenderFlight createRenderObject(BuildContext context) =>
-      _RenderFlight(flight, onFirstPaint)
+      _RenderFlight(flight, onFirstPaint, onAsked)
         ..toLeft = toLeft
         ..calm = calm;
   @override
@@ -523,10 +540,11 @@ typedef _Pose = ({
 });
 
 class _RenderFlight extends RenderProxyBox {
-  _RenderFlight(this._flight, this._onFirstPaint);
+  _RenderFlight(this._flight, this._onFirstPaint, this._onAsked);
 
   final AnimationController _flight;
   VoidCallback? _onFirstPaint;
+  final VoidCallback _onAsked;
   bool toLeft = false, calm = false, up = false;
 
   double past = 0;
@@ -662,6 +680,22 @@ class _RenderFlight extends RenderProxyBox {
               ),
       ),
     );
+  }
+
+  @override
+  void showOnScreen({
+    RenderObject? descendant,
+    Rect? rect,
+    Duration duration = Duration.zero,
+    Curve curve = Curves.ease,
+  }) {
+    super.showOnScreen(
+      descendant: descendant,
+      rect: rect,
+      duration: duration,
+      curve: curve,
+    );
+    _onAsked();
   }
 
   @override

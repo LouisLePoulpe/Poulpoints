@@ -25,11 +25,14 @@ void main() {
     Widget body, {
     Brightness brightness = Brightness.light,
     bool calm = false,
+    bool service = false,
   }) => MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: poulTheme(brightness),
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(disableAnimations: calm),
+      data: MediaQuery.of(
+        context,
+      ).copyWith(disableAnimations: calm, accessibleNavigation: service),
       child: child!,
     ),
     home: PoulScaffold(
@@ -151,6 +154,32 @@ void main() {
       expect(inTheAir(tester), isEmpty);
     });
   }
+
+  testWidgets('flies with an accessibility service, and lands when reached', (
+    tester,
+  ) async {
+    usePhone(tester);
+    await tester.pumpWidget(page(list(), service: true));
+    scrollTo(tester, 12 + 60.0 * 2 + 30);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(inTheAir(tester), isNotEmpty);
+    await tester.pumpAndSettle();
+    // Half over the line, it has gone; a screen reader brings it back whole.
+    expect(text(2).hitTestable(), findsNothing);
+    tester.renderObject(text(2)).showOnScreen();
+    await tester.pumpAndSettle();
+    expect(text(2).hitTestable(), findsOneWidget);
+    expect(tester.getRect(text(2)).top, greaterThanOrEqualTo(line(tester)));
+    // Once out of the page, it flies again like the others.
+    scrollTo(tester, 400);
+    await tester.pumpAndSettle();
+    scrollTo(tester, 0);
+    await tester.pumpAndSettle();
+    scrollTo(tester, 12 + 60.0 * 2 + 30);
+    await tester.pumpAndSettle();
+    expect(text(2).hitTestable(), findsNothing);
+  });
 
   testWidgets('a row is moved, also up to those above the line', (
     tester,
