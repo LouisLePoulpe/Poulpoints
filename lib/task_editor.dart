@@ -1,6 +1,7 @@
 import 'calendar_localizations.dart';
 
 import 'package:flutter/material.dart';
+import 'package:poul_commun/poul_commun.dart';
 
 import 'models.dart';
 import 'recurrence.dart';
@@ -702,11 +703,11 @@ class _TaskEditorState extends State<TaskEditor> {
           child: Column(
             children: [
               Expanded(
-                child: SingleChildScrollView(
+                child: PoulList(
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  child: fields,
+                  children: [fields],
                 ),
               ),
               const Divider(height: 1),

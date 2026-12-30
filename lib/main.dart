@@ -1449,7 +1449,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   Widget _details(Task task, {VoidCallback? refresh}) {
     final colors = Theme.of(context).colorScheme;
     final completed = task.subtasks.where((s) => s.done).length;
-    return ListView(
+    return PoulList(
+      underHeader: refresh == null,
       padding: const EdgeInsets.all(22),
       children: [
         Row(
@@ -1809,7 +1810,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     final late = _tasks
         .where((t) => (daysUntil(t, DateTime.now()) ?? 0) < 0 && !t.done)
         .length;
-    return ListView(
+    return PoulList(
+      underHeader: _choice == null,
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 110),
       children: [
         Text(
@@ -2002,7 +2004,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   Widget _settingsContent() {
     final connected = _cloud?.signedIn == true;
     final colors = Theme.of(context).colorScheme;
-    return ListView(
+    return PoulList(
+      underHeader: _choice == null,
       padding: const EdgeInsets.only(top: 6, bottom: 32),
       children: [
         _settingsGroup('À propos', [
@@ -2293,12 +2296,27 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           ),
       ],
     ];
-    return ListView.builder(
+    return PoulList.builder(
+      underHeader: _choice == null && !_searching,
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 110),
       itemCount: rows.length,
       itemBuilder: (context, index) => rows[index](),
     );
   }
+
+  /// Above the page when the same task changed on two devices.
+  Widget? get _choice => _cloudChoice && !_cloudSyncing
+      ? MaterialBanner(
+          content: const Text('Une tâche a changé sur deux appareils.'),
+          leading: const Icon(Icons.call_split),
+          actions: [
+            TextButton(
+              onPressed: () => _syncCloud(),
+              child: const Text('Choisir'),
+            ),
+          ],
+        )
+      : null;
 
   /// « Projets »: what the side menu shows on a wide screen.
   Widget _projectsPage() {
@@ -2319,7 +2337,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
                 )
               : const Icon(Icons.chevron_right),
         );
-    return ListView(
+    return PoulList(
+      underHeader: _choice == null && !_searching,
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 110),
       children: [
         row(
@@ -2520,19 +2539,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       );
     }
 
-    final choice = _cloudChoice && !_cloudSyncing
-        ? MaterialBanner(
-            content: const Text('Une tâche a changé sur deux appareils.'),
-            leading: const Icon(Icons.call_split),
-            actions: [
-              TextButton(
-                onPressed: () => _syncCloud(),
-                child: const Text('Choisir'),
-              ),
-            ],
-          )
-        : null;
-
     final content = Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -2540,7 +2546,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ?choice,
+            ?_choice,
             if (_searching && !_showStats && !_showSettings)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),

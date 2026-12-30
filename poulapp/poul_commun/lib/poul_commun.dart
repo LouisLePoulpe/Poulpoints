@@ -1,7 +1,6 @@
 /// Ce que les applis PoulApp partagent : style, poulpes, famille et compte.
 library;
 
-
 export 'package:poul_synchro/account.dart';
 export 'src/account/account_page.dart';
 export 'src/account/file_store.dart';
@@ -18,3 +17,4 @@ export 'src/widgets/family_page.dart';
 export 'src/widgets/header.dart';
 export 'src/widgets/qr.dart';
 export 'src/widgets/rows.dart';
+export 'src/widgets/under_waves.dart';

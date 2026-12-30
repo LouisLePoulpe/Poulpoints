@@ -7,6 +7,7 @@ import '../art/poulpe.dart';
 import '../family.dart';
 import '../theme/poul_theme.dart';
 import '../widgets/rows.dart';
+import '../widgets/under_waves.dart';
 import 'workshop_page.dart';
 
 /// Rebuilds when somebody signs in or out, or when the profile changes.
@@ -112,7 +113,7 @@ class _SignedOutState extends State<_SignedOut> {
   @override
   Widget build(BuildContext context) {
     final c = PoulColors.of(context);
-    return ListView(
+    return PoulList(
       padding: _pagePadding,
       children: [
         const Center(child: Poulpe(null, size: 150)),
@@ -244,7 +245,7 @@ class _SignedIn extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = PoulColors.of(context);
     final name = account.name;
-    return ListView(
+    return PoulList(
       padding: _pagePadding,
       children: [
         Center(
@@ -445,7 +446,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
       key: _form,
       autovalidateMode: AutovalidateMode.onUserInteractionIfError,
       child: AutofillGroup(
-        child: ListView(
+        child: PoulList(
           padding: _pagePadding,
           children: [
             Center(
@@ -470,7 +471,9 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
               controller: _name,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.givenName],
+              // Password managers only look at the first field they are shown:
+              // a name would hide the two they can fill.
+              autofillHints: null,
               decoration: const InputDecoration(labelText: 'Prénom'),
               validator: (text) => (text ?? '').trim().isEmpty
                   ? 'Comment t’appelles-tu ?'
@@ -568,7 +571,7 @@ class _SignInPageState extends State<SignInPage> {
       key: _form,
       autovalidateMode: AutovalidateMode.onUserInteractionIfError,
       child: AutofillGroup(
-        child: ListView(
+        child: PoulList(
           padding: _pagePadding,
           children: [
             const Center(child: Poulpe(null, size: 120)),
@@ -658,7 +661,9 @@ class _PasswordFieldState extends State<PasswordField> {
     autocorrect: false,
     enableSuggestions: false,
     autofillHints: [
-      widget.isNew ? AutofillHints.newPassword : AutofillHints.password,
+      // Bitwarden does not know about new passwords.
+      if (widget.isNew) AutofillHints.newPassword,
+      AutofillHints.password,
     ],
     onFieldSubmitted: (_) => widget.onSubmitted?.call(),
     decoration: InputDecoration(
@@ -730,7 +735,7 @@ class _RescueKeyPageState extends State<RescueKeyPage> {
         title: const Text('Clé de secours'),
         automaticallyImplyLeading: !widget.first,
       ),
-      body: ListView(
+      body: PoulList(
         padding: _pagePadding,
         children: [
           Text(

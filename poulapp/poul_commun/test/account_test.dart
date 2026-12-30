@@ -78,6 +78,22 @@ void main() {
     await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
 
+    // What a password manager is told: Bitwarden asks once, for the first
+    // field, and does not know about new passwords.
+    await tester.tap(find.widgetWithText(TextFormField, 'Prénom'));
+    await tester.pump();
+    expect(tester.testTextInput.setClientArgs!['autofill'], isNull);
+    await tester.tap(find.widgetWithText(TextFormField, 'Adresse e-mail'));
+    await tester.pump();
+    final fields = tester.testTextInput.setClientArgs!['fields'] as List;
+    expect(
+      [for (final f in fields) (f as Map)['autofill']['hints']],
+      [
+        ['username', 'email'],
+        ['newPassword', 'password'],
+      ],
+    );
+
     // Nothing is sent as long as something is missing.
     await tester.tap(find.widgetWithText(FilledButton, 'Créer mon compte'));
     await tester.pumpAndSettle();
