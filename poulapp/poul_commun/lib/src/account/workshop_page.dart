@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../art/look.dart';
 import '../art/poulpe.dart';
 import '../theme/poul_theme.dart';
+import '../widgets/flight.dart';
 
 /// Where one makes an octopus in one's own image. Gives the look chosen, or
 /// null when left without keeping it.
@@ -56,7 +57,7 @@ class _WorkshopPageState extends State<WorkshopPage> {
   Widget build(BuildContext context) {
     final c = PoulColors.of(context);
     final tall = MediaQuery.sizeOf(context).height > 620;
-    return Scaffold(
+    return PoulScaffold(
       appBar: AppBar(
         title: const Text('Mon poulpe'),
         actions: [

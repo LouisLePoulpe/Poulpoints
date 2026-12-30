@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'waves.dart';
-
 const _package = 'poul_commun';
 
 /// Colours of the family. Blue and yellow belong to it; every other colour
@@ -155,6 +153,12 @@ abstract final class PoulText {
   );
 }
 
+/// The line under the headers, the same in every app.
+Border headerLine(Color edge) => Border(
+  bottom: BorderSide(color: edge, width: headerLineWidth),
+);
+const headerLineWidth = 2.5;
+
 ThemeData poulTheme(Brightness brightness) {
   final light = brightness == Brightness.light;
   final c = light ? PoulColors.light : PoulColors.dark;
@@ -242,11 +246,11 @@ ThemeData poulTheme(Brightness brightness) {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      toolbarHeight: 72,
+      toolbarHeight: 60,
       titleTextStyle: t(23, color: c.headerInk),
       iconTheme: IconThemeData(color: c.headerInk),
       actionsIconTheme: IconThemeData(color: c.headerInk),
-      shape: WaveBorder(edge: c.edge),
+      shape: headerLine(c.edge),
       systemOverlayStyle:
           (light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light)
               .copyWith(statusBarColor: Colors.transparent),

@@ -75,7 +75,11 @@ void main() {
     await tester.tap(find.text('Ouvrir'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, 'Que faut-il faire ?'), 'Test');
-    await tester.ensureVisible(find.text('Définir une échéance'));
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Définir une échéance')),
+      alignment: .5,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Définir une échéance'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK').last);

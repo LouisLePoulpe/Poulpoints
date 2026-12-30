@@ -1450,7 +1450,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     final colors = Theme.of(context).colorScheme;
     final completed = task.subtasks.where((s) => s.done).length;
     return PoulList(
-      underHeader: refresh == null,
       padding: const EdgeInsets.all(22),
       children: [
         Row(
@@ -1811,7 +1810,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         .where((t) => (daysUntil(t, DateTime.now()) ?? 0) < 0 && !t.done)
         .length;
     return PoulList(
-      underHeader: _choice == null,
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 110),
       children: [
         Text(
@@ -2005,7 +2003,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     final connected = _cloud?.signedIn == true;
     final colors = Theme.of(context).colorScheme;
     return PoulList(
-      underHeader: _choice == null,
       padding: const EdgeInsets.only(top: 6, bottom: 32),
       children: [
         _settingsGroup('À propos', [
@@ -2297,7 +2294,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       ],
     ];
     return PoulList.builder(
-      underHeader: _choice == null && !_searching,
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 110),
       itemCount: rows.length,
       itemBuilder: (context, index) => rows[index](),
@@ -2338,7 +2334,6 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
               : const Icon(Icons.chevron_right),
         );
     return PoulList(
-      underHeader: _choice == null && !_searching,
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 110),
       children: [
         row(
@@ -2516,7 +2511,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 850;
     if (!_loaded) {
-      return Scaffold(
+      return PoulScaffold(
         appBar: _header(isWide: isWide),
         body: Center(
           child: Padding(
@@ -2543,9 +2538,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 880),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: PoulAbove(
+          above: [
             ?_choice,
             if (_searching && !_showStats && !_showSettings)
               Padding(
@@ -2559,16 +2553,14 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
                   onChanged: (value) => setState(() => _search = value),
                 ),
               ),
-            Expanded(
-              child: _showSettings
-                  ? _settingsContent()
-                  : _showStats
-                  ? _statistics()
-                  : _selection == _projectsHub && !_searching
-                  ? _projectsPage()
-                  : _taskList(isWide: isWide),
-            ),
           ],
+          child: _showSettings
+              ? _settingsContent()
+              : _showStats
+              ? _statistics()
+              : _selection == _projectsHub && !_searching
+              ? _projectsPage()
+              : _taskList(isWide: isWide),
         ),
       ),
     );
@@ -2609,7 +2601,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _goUp();
       },
-      child: Scaffold(
+      child: PoulScaffold(
         appBar: _header(isWide: isWide),
         bottomNavigationBar: isWide
             ? (state == null ? null : SafeArea(child: state))

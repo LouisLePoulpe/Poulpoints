@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import '../art/look.dart';
 import '../art/poulpe.dart';
 import '../theme/poul_theme.dart';
-import '../theme/waves.dart';
+import 'flight.dart';
 
 /// « Poul » light, the rest bold.
 class PoulName extends StatelessWidget {
@@ -90,7 +90,7 @@ class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
     (compact ? 6 + max(52, _titleHeight) : 8 + 52 + 4 + max(48, _titleHeight)) +
         6 +
         (bottom?.preferredSize.height ?? 0) +
-        WaveBorder.depth,
+        headerLineWidth,
   );
 
   @override
@@ -151,8 +151,8 @@ class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
           Theme.of(context).appBarTheme.systemOverlayStyle ??
           SystemUiOverlayStyle.dark,
       child: Material(
-        color: c.header,
-        shape: WaveBorder(edge: c.edge),
+        color: PoulScaffold.hasSky(context) ? Colors.transparent : c.header,
+        shape: headerLine(c.edge),
         child: SafeArea(
           bottom: false,
           child: MediaQuery.withClampedTextScaling(
@@ -160,7 +160,7 @@ class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
             child: IconTheme.merge(
               data: IconThemeData(color: c.headerInk),
               child: Padding(
-                padding: const EdgeInsets.only(bottom: WaveBorder.depth),
+                padding: const EdgeInsets.only(bottom: headerLineWidth),
                 child: Column(
                   children: [
                     if (compact) ...[

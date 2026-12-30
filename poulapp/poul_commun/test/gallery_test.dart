@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:poul_commun/poul_commun.dart';
 import 'package:poul_commun/testing.dart';
 
-Widget points(BuildContext context) => Scaffold(
+Widget points(BuildContext context) => PoulScaffold(
   appBar: PoulHeader(
     app: PoulApp.points,
     title: 'Aujourd’hui',
@@ -47,7 +47,7 @@ Widget points(BuildContext context) => Scaffold(
       ),
     ],
   ),
-  body: ListView(
+  body: PoulList(
     padding: const EdgeInsets.fromLTRB(16, 10, 16, 90),
     children: [
       PoulRow(
@@ -162,16 +162,16 @@ void main() {
     });
   }
 
-  testWidgets('a secondary screen has waves under its bar', (tester) async {
+  testWidgets('a secondary screen has the line under its bar', (tester) async {
     usePhone(tester);
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: poulTheme(Brightness.light),
         home: Builder(
-          builder: (context) => Scaffold(
+          builder: (context) => PoulScaffold(
             appBar: AppBar(title: const Text('Réglages')),
-            body: ListView(
+            body: PoulList(
               children: [
                 ListTile(
                   leading: const Icon(Icons.group_outlined),

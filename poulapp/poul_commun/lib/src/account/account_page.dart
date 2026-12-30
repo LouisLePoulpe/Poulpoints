@@ -7,7 +7,7 @@ import '../art/poulpe.dart';
 import '../family.dart';
 import '../theme/poul_theme.dart';
 import '../widgets/rows.dart';
-import '../widgets/under_waves.dart';
+import '../widgets/flight.dart';
 import 'workshop_page.dart';
 
 /// Rebuilds when somebody signs in or out, or when the profile changes.
@@ -60,7 +60,7 @@ class AccountPage extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PoulScaffold(
     appBar: AppBar(title: const Text('Mon compte')),
     body: AccountBuilder(
       account: account,
@@ -440,7 +440,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PoulScaffold(
     appBar: AppBar(title: const Text('Créer mon compte')),
     body: Form(
       key: _form,
@@ -565,7 +565,7 @@ class _SignInPageState extends State<SignInPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PoulScaffold(
     appBar: AppBar(title: const Text('Me connecter')),
     body: Form(
       key: _form,
@@ -730,7 +730,7 @@ class _RescueKeyPageState extends State<RescueKeyPage> {
   @override
   Widget build(BuildContext context) {
     final c = PoulColors.of(context);
-    return Scaffold(
+    return PoulScaffold(
       appBar: AppBar(
         title: const Text('Clé de secours'),
         automaticallyImplyLeading: !widget.first,

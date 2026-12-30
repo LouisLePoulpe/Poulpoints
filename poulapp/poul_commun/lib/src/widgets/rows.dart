@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../art/poulpe.dart';
 import '../theme/poul_theme.dart';
+import 'flight.dart';
 
 /// Round box to tick: yellow once done.
 class PoulCheck extends StatelessWidget {
@@ -227,7 +228,7 @@ class PoulGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 14),
-    child: Column(
+    child: FlyColumn(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (title case final title?) PoulSection(title),

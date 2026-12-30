@@ -256,8 +256,7 @@ class _TaskEditorState extends State<TaskEditor> {
 
   Widget _buildFields(BuildContext context) => Form(
     key: form,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
+    child: FlyColumn(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextFormField(
@@ -696,7 +695,7 @@ class _TaskEditorState extends State<TaskEditor> {
     final fields = _buildFields(context);
 
     if (widget.fullScreen) {
-      return Scaffold(
+      return PoulScaffold(
         resizeToAvoidBottomInset: true,
         appBar: AppBar(title: Text(heading)),
         body: SafeArea(
