@@ -1858,20 +1858,26 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: ListTile(
-        dense: true,
-        minLeadingWidth: 24,
-        horizontalTitleGap: 12,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-        visualDensity: const VisualDensity(vertical: 1),
-        leading: SizedBox(width: 24, child: Icon(icon, size: 23)),
-        title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: trailing,
-        selected: selected,
-        selectedTileColor: colors.secondaryContainer,
-        selectedColor: colors.onSecondaryContainer,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        onTap: onTap,
+      // Its yellow background moves with it.
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          dense: true,
+          minLeadingWidth: 24,
+          horizontalTitleGap: 12,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          visualDensity: const VisualDensity(vertical: 1),
+          leading: SizedBox(width: 24, child: Icon(icon, size: 23)),
+          title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: trailing,
+          selected: selected,
+          selectedTileColor: colors.secondaryContainer,
+          selectedColor: colors.onSecondaryContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          onTap: onTap,
+        ),
       ),
     );
   }
@@ -2410,45 +2416,49 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
-          child: FilledButton.icon(
-            onPressed: () => _openEditor(),
-            icon: const Icon(Icons.add),
-            label: const Text('Ajouter une tâche'),
-          ),
-        ),
         Expanded(
-          child: ListView(
-            children: [
-              item(_today, Icons.today_outlined),
-              item(_coming, Icons.upcoming_outlined, label: 'À venir'),
-              item('Importantes', Icons.star_outline_rounded),
-              item('Terminées', Icons.check_circle_outline),
-              const Divider(indent: 18, endIndent: 18, height: 16),
-              for (final name in names)
-                item(
-                  name,
-                  Icons.folder_outlined,
-                  trailing: IconButton(
-                    tooltip: 'Supprimer ce projet',
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    onPressed: () => _deleteProject(name),
-                  ),
+          child: PoulAbove(
+            above: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+                child: FilledButton.icon(
+                  onPressed: () => _openEditor(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Ajouter une tâche'),
                 ),
-              _navigationItem(
-                icon: Icons.add_circle_outline,
-                label: 'Nouveau projet',
-                onTap: _createProject,
-              ),
-              const Divider(indent: 18, endIndent: 18, height: 16),
-              _navigationItem(
-                icon: Icons.bar_chart_rounded,
-                label: 'Bilan',
-                selected: _showStats && !_showSettings,
-                onTap: _openStats,
               ),
             ],
+            child: PoulList(
+              children: [
+                item(_today, Icons.today_outlined),
+                item(_coming, Icons.upcoming_outlined, label: 'À venir'),
+                item('Importantes', Icons.star_outline_rounded),
+                item('Terminées', Icons.check_circle_outline),
+                const Divider(indent: 18, endIndent: 18, height: 16),
+                for (final name in names)
+                  item(
+                    name,
+                    Icons.folder_outlined,
+                    trailing: IconButton(
+                      tooltip: 'Supprimer ce projet',
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      onPressed: () => _deleteProject(name),
+                    ),
+                  ),
+                _navigationItem(
+                  icon: Icons.add_circle_outline,
+                  label: 'Nouveau projet',
+                  onTap: _createProject,
+                ),
+                const Divider(indent: 18, endIndent: 18, height: 16),
+                _navigationItem(
+                  icon: Icons.bar_chart_rounded,
+                  label: 'Bilan',
+                  selected: _showStats && !_showSettings,
+                  onTap: _openStats,
+                ),
+              ],
+            ),
           ),
         ),
         _navigationItem(

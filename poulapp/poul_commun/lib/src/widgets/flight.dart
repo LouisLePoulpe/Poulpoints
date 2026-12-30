@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -109,74 +108,17 @@ class PoulScroll extends StatelessWidget {
       controller: controller,
       keyboardDismissBehavior: keyboardDismissBehavior,
       semanticChildCount: semanticChildCount,
-      slivers: [
-        // Always there: something brought into view, by a screen reader or the
-        // keyboard, stops at the line.
-        if (flies)
-          const SliverPersistentHeader(pinned: true, delegate: _Room()),
-        ...slivers,
-      ],
+      scrollCacheExtent: flies ? _reach : null,
+      slivers: slivers,
     );
-    if (!flies) return scroll;
-    return _Deck(
-      child: CustomSingleChildLayout(
-        delegate: const _Higher(),
-        child: ScrollConfiguration(
-          // Stretched, the page would come out over the line.
-          behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
-          child: _hasScrollBar
-              ? MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    padding:
-                        MediaQuery.paddingOf(context) +
-                        const EdgeInsets.only(top: _Room.height),
-                  ),
-                  child: scroll,
-                )
-              : scroll,
-        ),
-      ),
-    );
+    return flies ? _Deck(child: scroll) : scroll;
   }
 }
 
-bool get _hasScrollBar => switch (defaultTargetPlatform) {
-  TargetPlatform.linux ||
-  TargetPlatform.macOS ||
-  TargetPlatform.windows => true,
-  _ => false,
-};
-
-/// The list goes on above the line: what flies there is still painted.
-class _Room extends SliverPersistentHeaderDelegate {
-  const _Room();
-  static const height = 220.0;
-
-  @override
-  double get minExtent => height;
-  @override
-  double get maxExtent => height;
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlaps) =>
-      const SizedBox.expand();
-  @override
-  bool shouldRebuild(_Room oldDelegate) => false;
-}
-
-class _Higher extends SingleChildLayoutDelegate {
-  const _Higher();
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints.tight(
-        Size(constraints.maxWidth, constraints.maxHeight + _Room.height),
-      );
-  @override
-  Offset getPositionForChild(Size size, Size childSize) =>
-      const Offset(0, -_Room.height);
-  @override
-  bool shouldRelayout(_Higher oldDelegate) => false;
-}
+/// Scrolled fast, a row is far above the line before its flight is over: the
+/// list must not take it apart meanwhile.
+const _reach = ScrollCacheExtent.pixels(_far);
+const _far = 720.0;
 
 /// The [ListView] of a page: each of its [children] flies by itself.
 ///
@@ -210,14 +152,6 @@ class PoulList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget item(int index, Widget child) => Fly.item(
-      index,
-      // The room left for the scroll bar is not for what is in the list.
-      _hasScrollBar
-          ? MediaQuery(data: MediaQuery.of(context), child: child)
-          : child,
-      key: child.key,
-    );
     return PoulScroll(
       controller: controller,
       keyboardDismissBehavior: keyboardDismissBehavior,
@@ -232,20 +166,58 @@ class PoulList extends StatelessWidget {
               ? SliverList.list(
                   children: [
                     for (final (index, child) in children!.indexed)
-                      item(index, child),
+                      Fly.item(index, child),
                   ],
                 )
               : SliverList.builder(
                   itemCount: itemCount,
                   itemBuilder: (context, index) =>
                       switch (itemBuilder!(context, index)) {
-                        final child? => item(index, child),
+                        final child? => Fly.item(index, child),
                         null => null,
                       },
                 ),
         ),
       ],
     );
+  }
+}
+
+/// The [ReorderableListView] of a page: a long press picks a row up. Each of
+/// the [children] needs a key.
+class PoulReorderList extends StatelessWidget {
+  const PoulReorderList({
+    super.key,
+    this.header,
+    required this.onReorderItem,
+    required this.children,
+  });
+
+  final Widget? header;
+  final ReorderCallback onReorderItem;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final flies = PoulScaffold.hasSky(context);
+    final list = ReorderableListView(
+      header: switch (header) {
+        final header? => Fly(child: header),
+        null => null,
+      },
+      scrollCacheExtent: flies ? _reach : null,
+      onReorderItem: onReorderItem,
+      children: [
+        for (final (index, child) in children.indexed)
+          Fly.item(
+            index,
+            // What a row paints on its background flies with it.
+            Material(type: MaterialType.transparency, child: child),
+            key: child.key,
+          ),
+      ],
+    );
+    return flies ? _Deck(child: list) : list;
   }
 }
 
@@ -290,10 +262,68 @@ class FlyColumn extends StatelessWidget {
   );
 }
 
-class _Deck extends InheritedWidget {
-  const _Deck({required super.child});
+/// Around a scroll view. It paints what is in the air, over the list and out of
+/// it: the list itself stays what it is, and ends at the line.
+class _Deck extends StatelessWidget {
+  const _Deck({required this.child});
+  final Widget child;
+
+  static bool around(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_OnDeck>() != null;
+
   @override
-  bool updateShouldNotify(_Deck oldWidget) => false;
+  Widget build(BuildContext context) => _OnDeck(child: _DeckBox(child: child));
+}
+
+class _OnDeck extends InheritedWidget {
+  const _OnDeck({required super.child});
+  @override
+  bool updateShouldNotify(_OnDeck oldWidget) => false;
+}
+
+class _DeckBox extends SingleChildRenderObjectWidget {
+  const _DeckBox({required super.child});
+  @override
+  _RenderDeck createRenderObject(BuildContext context) => _RenderDeck();
+}
+
+class _RenderDeck extends RenderProxyBox {
+  final _inTheAir = <_RenderFlight>{};
+
+  void add(_RenderFlight flight) {
+    if (_inTheAir.add(flight)) markNeedsPaint();
+  }
+
+  void remove(_RenderFlight flight) {
+    if (_inTheAir.remove(flight)) markNeedsPaint();
+  }
+
+  // A flight paints itself again at each frame, not the whole page.
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    if (_inTheAir.isEmpty) return;
+    context.pushClipRect(
+      true,
+      offset,
+      // Up to the top of the screen, but not over what is beside.
+      Rect.fromLTRB(0, -_far, size.width, size.height),
+      (context, offset) {
+        for (final flight in _inTheAir) {
+          final place = flight.getTransformTo(this);
+          // Kept by the list, although it is nowhere.
+          if (place.storage[0] == 0) continue;
+          flight.paintInTheAir(
+            context,
+            offset + MatrixUtils.transformPoint(place, Offset.zero),
+          );
+        }
+      },
+    );
+  }
 }
 
 /// Takes off as a whole when it is scrolled over the line, lands when it comes
@@ -333,7 +363,7 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
 
   /// Others fly in this one: it stays, they go one by one.
   int _inner = 0;
-  bool _up = false, _calm = false, _waiting = false;
+  bool _up = false, _calm = false, _waiting = false, _placed = false;
 
   /// A screen reader goes through the page: nothing leaves.
   bool _read = false;
@@ -351,8 +381,9 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
     _flight
       ..duration = Duration(milliseconds: _calm ? 120 : 380)
       ..reverseDuration = Duration(milliseconds: _calm ? 120 : 430);
-    final flies = context.dependOnInheritedWidgetOfExactType<_Deck>() != null;
-    final position = flies ? Scrollable.maybeOf(context)?.position : null;
+    final position = _Deck.around(context)
+        ? Scrollable.maybeOf(context)?.position
+        : null;
     if (position != _position) {
       _position?.removeListener(_look);
       _position = position?..addListener(_look);
@@ -414,7 +445,7 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
     return here;
   }
 
-  void _look({bool first = false, bool later = false}) {
+  void _look({bool later = false}) {
     final box = context.findRenderObject() as _RenderFlight?;
     if (box == null || !box.attached || !box.hasSize) return;
     final past = _inner > 0 ? 0.0 : _past(box);
@@ -427,10 +458,12 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
     // A little margin, so that a finger that trembles does not play with it.
     final edge = _edge(height) - (_up ? 6 : 0);
     final up = past > edge && !_read && !_inUse;
-    if (first) {
+    if (!_placed) {
+      _placed = true;
       box.start(past);
       _flight.value = up ? 1 : 0;
     } else {
+      if (up && !_up) box.leave(past, _edge(height));
       box.past = past;
       if (up != _up) up ? _flight.forward() : _flight.reverse();
     }
@@ -447,7 +480,7 @@ class _FlyState extends State<Fly> with SingleTickerProviderStateMixin {
             flight: _flight,
             toLeft: widget.toLeft,
             calm: _calm,
-            onFirstPaint: () => _look(first: true),
+            onFirstPaint: _look,
             child: widget.child,
           ),
         );
@@ -496,24 +529,34 @@ class _RenderFlight extends RenderProxyBox {
   VoidCallback? _onFirstPaint;
   bool toLeft = false, calm = false, up = false;
 
-  double _past = 0;
-  set past(double value) {
-    if (value == _past) return;
-    final cut = max(value, 0.0) != max(_past, 0.0);
-    _past = value;
-    if (cut && _flight.isDismissed) markNeedsPaint();
+  double past = 0;
+
+  /// Where it was when it left. In the air it no longer follows the page: at
+  /// any speed, it takes off from the line.
+  double _from = 0;
+  bool _fast = false;
+  void leave(double past, double edge) {
+    _from = min(past, edge + 24);
+    _fast = past - this.past > 3;
   }
 
-  /// The first place, found while painting: nothing to paint again.
-  void start(double past) => _past = past;
+  /// The first place may be found while painting: nothing to paint again.
+  void start(double past) => this.past = past;
 
-  bool _flying = false;
+  _RenderDeck? _deck;
+  bool get _flying => _flight.value > 0 && _flight.value < 1;
   void _move() {
     if (_onFirstPaint != null) return;
-    final flying = _flight.value > 0 && _flight.value < 1;
-    if (flying != _flying) {
-      _flying = flying;
-      markNeedsCompositingBitsUpdate();
+    if (_flying && _deck != null) return _deck!.markNeedsPaint();
+    if (_flying) {
+      RenderObject? o = parent;
+      while (o != null && o is! _RenderDeck) {
+        o = o.parent;
+      }
+      _deck = (o as _RenderDeck?)?..add(this);
+    } else {
+      _deck?.remove(this);
+      _deck = null;
     }
     markNeedsPaint();
   }
@@ -527,17 +570,23 @@ class _RenderFlight extends RenderProxyBox {
   @override
   void detach() {
     _flight.removeListener(_move);
+    _deck?.remove(this);
+    _deck = null;
     super.detach();
   }
-
-  @override
-  bool get alwaysNeedsCompositing => _flying;
 
   // It crouches, then shoots off; on landing it bounces once.
   static const _off = <_Pose>[
     (at: 0, x: 0, y: 0, turn: 0, wide: 1, high: 1, opacity: 1),
     (at: .22, x: 0, y: 5, turn: 0, wide: 1.03, high: .93, opacity: 1),
     (at: .5, x: 12, y: -65, turn: 5, wide: .82, high: .76, opacity: .55),
+    (at: 1, x: 34, y: -190, turn: 14, wide: .45, high: .45, opacity: 0),
+  ];
+  // Scrolled faster, there is no time to crouch: the next ones are coming.
+  static const _shoot = <_Pose>[
+    (at: 0, x: 0, y: 0, turn: 0, wide: 1, high: 1, opacity: 1),
+    (at: .3, x: 12, y: -40, turn: 7, wide: .82, high: .78, opacity: .7),
+    (at: .6, x: 22, y: -98, turn: 11, wide: .64, high: .62, opacity: .4),
     (at: 1, x: 34, y: -190, turn: 14, wide: .45, high: .45, opacity: 0),
   ];
   static const _down = <_Pose>[
@@ -571,49 +620,51 @@ class _RenderFlight extends RenderProxyBox {
     );
   }
 
-  /// It ends at [top], the line when it is on the ground.
-  void _paintFrom(double top, PaintingContext context, Offset offset) {
-    if (top <= 0) return super.paint(context, offset);
-    context.pushClipRect(
-      needsCompositing,
-      offset,
-      Rect.fromLTRB(-40, top, size.width + 40, size.height + 40),
-      super.paint,
-    );
-  }
-
   @override
   void paint(PaintingContext context, Offset offset) {
     if (_onFirstPaint case final first?) {
       first();
       _onFirstPaint = null;
     }
+    if (_deck == null && _flight.value < 1) super.paint(context, offset);
+  }
+
+  void paintInTheAir(PaintingContext context, Offset offset) {
     final t = _flight.value;
-    if (t == 1) return;
-    if (t == 0 || !_flying) return _paintFrom(_past, context, offset);
-    final top = calm ? _past : min(_past, size.height - _piece);
-    final center = Offset(size.width / 2, (max(top, 0) + size.height) / 2);
+    // Its upper part had already gone under the header.
+    final top = max(calm ? past : min(past, size.height - _piece), 0.0);
+    final center = Offset(size.width / 2, (top + size.height) / 2);
     final side = toLeft ? -1 : 1;
     final (move, opacity) = calm
         ? (Matrix4.identity(), 1 - t)
+        : up && _fast
+        ? _pose(_shoot, t, center, side)
         : up
         ? _pose(_off, Curves.easeIn.transform(t), center, side)
         : _pose(_down, Curves.easeOut.transform(1 - t), center, side);
-    // Scrolled fast, it goes up with the page: the title stays readable.
-    final fade = 1 - (_past - _FlyState._edge(size.height) - 20) / 100;
+    // Gone before the list takes it apart.
+    final fade = (_far - 20 - (past - size.height)) / 100;
+    final still = up && !calm ? max(past - _from, 0.0) : 0.0;
     context.pushOpacity(
-      offset,
+      offset + Offset(0, still),
       (opacity.clamp(0, 1) * fade.clamp(0, 1) * 255).round(),
       (context, offset) => context.pushTransform(
-        needsCompositing,
+        true,
         offset,
         move,
-        (context, offset) => _paintFrom(top, context, offset),
+        (context, offset) => top == 0
+            ? super.paint(context, offset)
+            : context.pushClipRect(
+                true,
+                offset,
+                Rect.fromLTRB(-40, top, size.width + 40, size.height + 40),
+                super.paint,
+              ),
       ),
     );
   }
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      !up && position.dy >= _past && super.hitTest(result, position: position);
+      !up && super.hitTest(result, position: position);
 }

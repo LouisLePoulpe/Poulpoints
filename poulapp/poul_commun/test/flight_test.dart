@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,6 +56,9 @@ void main() {
     await tester.pumpWidget(page(list()));
     final top = tester.getTopLeft(text(0)).dy;
     expect(top, greaterThan(line(tester) + 12));
+    // The list ends there: « next page », on a keyboard or with a screen
+    // reader, goes through all that can be read.
+    expect(tester.getRect(find.byType(Scrollable).first).top, line(tester));
     // The sky goes from the line to the very top.
     final sky = tester.renderObject(
       find.ancestor(
@@ -111,22 +117,82 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('scrolled fast, nothing hides the title', (tester) async {
+  /// The rows in the air that can be seen: how much each is turned.
+  Iterable<double> inTheAir(WidgetTester tester) sync* {
+    for (final layer in tester.layers.whereType<OpacityLayer>().toSet()) {
+      if (layer.alpha! < 50) continue;
+      if (layer.firstChild case final TransformLayer moved) {
+        final m = moved.transform!.storage;
+        final turn = atan2(m[1], m[0]).abs() * 180 / pi;
+        if (turn >= 3) yield turn;
+      }
+    }
+  }
+
+  for (final speed in [300, 1000, 2500]) {
+    testWidgets('at $speed pixels a second, rows are seen flying', (
+      tester,
+    ) async {
+      usePhone(tester);
+      await tester.pumpWidget(page(list()));
+      final finger = await tester.startGesture(tester.getCenter(text(6)));
+      await finger.moveBy(const Offset(0, -20));
+      var frames = 0, seen = 0;
+      for (var y = 0.0; y < 700; y += speed / 60) {
+        await finger.moveBy(Offset(0, -speed / 60));
+        await tester.pump(const Duration(microseconds: 16667));
+        frames++;
+        if (inTheAir(tester).isNotEmpty) seen++;
+        if (seen == 6) await capture(tester, 'envol-9-a-$speed');
+      }
+      expect(seen / frames, greaterThan(.5));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(inTheAir(tester), isEmpty);
+    });
+  }
+
+  testWidgets('a row is moved, also up to those above the line', (
+    tester,
+  ) async {
     usePhone(tester);
-    await tester.pumpWidget(page(list()));
-    scrollTo(tester, 12 + 60.0 * 4);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 40));
-    expect(tester.hasRunningAnimations, isTrue);
-    await capture(tester, 'envol-9-vite');
-    // Four rows fly; the two that are far over the line do not show any more.
-    // (The layers of Flutter's page transitions are opaque.)
-    final seen = [
-      for (final layer in tester.layers.whereType<OpacityLayer>())
-        if (layer.alpha! < 255) layer.alpha!,
-    ]..sort();
-    expect(seen, [0, 0, inInclusiveRange(1, 80), greaterThan(150)]);
+    final order = [for (var i = 0; i < 40; i++) i];
+    await tester.pumpWidget(
+      page(
+        StatefulBuilder(
+          builder: (context, refresh) => PoulReorderList(
+            header: const Text('Ordre'),
+            onReorderItem: (from, to) =>
+                refresh(() => order.insert(to, order.removeAt(from))),
+            children: [
+              for (final i in order)
+                SizedBox(key: ValueKey(i), height: 60, child: Text('Ligne $i')),
+            ],
+          ),
+        ),
+      ),
+    );
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    position.jumpTo(600);
     await tester.pumpAndSettle();
+    final finger = await tester.startGesture(tester.getCenter(text(14)));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    await finger.moveBy(const Offset(0, -40));
+    await tester.pump();
+    // Held at the line, the list comes down by itself, to its very top.
+    await finger.moveTo(Offset(100, line(tester) + 5));
+    for (var i = 0; i < 300; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(position.pixels, 0);
+    await finger.moveBy(const Offset(0, 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(order.indexOf(14), lessThan(2));
+    expect(order.length, 40);
   });
 
   testWidgets('what is brought into view is whole, below the line', (
