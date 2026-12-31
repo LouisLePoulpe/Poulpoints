@@ -3,7 +3,7 @@ import QtQuick
 // The octopus of an app of the family; nothing for an unknown one.
 Image {
     property string app
-    visible: ["plan", "points", "pitance"].includes(app)
+    visible: ["plan", "points", "pitance", "pecule"].includes(app)
     source: visible ? Qt.resolvedUrl("poulpes/" + app + ".png") : ""
     height: width
     sourceSize: Qt.size(192, 192)

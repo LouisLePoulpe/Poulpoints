@@ -13,6 +13,7 @@ QtObject {
     readonly property color headerInk: dark ? "#FFFFFF" : navy
     readonly property color edge: dark ? "#54B9FF" : navy
     readonly property color late: dark ? "#FF9D94" : "#B3261E"
+    readonly property color good: dark ? "#9BE07A" : "#2E6B12"
 
     // The apps export their colours as ARGB integers.
     function solid(argb) {
