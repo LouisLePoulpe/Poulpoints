@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:poul_synchro/account.dart';
+import 'package:poul_commun/poul_commun.dart';
 import 'package:poulpoints/cloud/cloud_sync.dart';
 import 'package:poulpoints/cloud/poul_cloud.dart';
 import 'package:poulpoints/cloud/supabase_cloud.dart';
@@ -71,6 +71,10 @@ class Device {
       ..removeWhere((name, _) => name == project && color == null),
   );
 
+  /// As in the app: null removes it.
+  Future<void> rename(String project, String? name) =>
+      repository.save(now = now.renameProjects({project: name}));
+
   Future<void> _save(
     List<Task> tasks,
     List<String> projects,
@@ -81,6 +85,7 @@ class Device {
       tasks: tasks,
       projects: projects,
       deleted: deleted,
+      formerNames: now.formerNames,
       projectColors: {
         for (final MapEntry(:key, :value)
             in (colors ?? now.projectColors).entries)
@@ -424,6 +429,235 @@ void main() {
         {'Travail': blue},
       );
     });
+  });
+
+  group('the categories of PoulPlan', () {
+    const blue = 0xFF2F6BEA, green = 0xFF5B9A2B;
+    late Device a, b;
+    late PoulAccount plan;
+    var rows = <String, OwnCategory>{};
+    Map<String, int> colors() => {for (final c in rows.values) c.name: c.color};
+
+    /// PoulPlan opens: it takes and gives.
+    Future<void> planSync() async {
+      await plan.exchangeOwn('plan');
+      await plan.exchangePersonal();
+      final step = plan.compareCategories(PoulApp.plan, rows.values);
+      for (final c in step.changes) {
+        rows.remove(c.ref);
+        if (!c.removed) {
+          rows[c.ref] = OwnCategory(c.ref, name: c.name, color: c.color);
+        }
+      }
+      step.commit();
+      await plan.exchangePersonal();
+      await plan.exchangeOwn('plan');
+    }
+
+    void planSets(String ref, String name, int color) =>
+        rows[ref] = OwnCategory(ref, name: name, color: color);
+
+    setUp(() async {
+      (a, b) = await pair();
+      plan = accountOn(server);
+      await plan.signIn('lou@example.com', 'mot de passe');
+      rows = {};
+      planSets('default-work', 'Travail', blue);
+      planSets('default-family', 'Famille', green);
+      await planSync();
+      await a.put(Task(id: 't', title: 'Dossier', list: 'Travail'));
+      await a.sync();
+      await b.sync();
+      await planSync();
+    });
+    tearDown(() => plan.stop());
+
+    test('one list for both', () async {
+      expect(a.now.projects.toSet(), {'Personnel', 'Travail', 'Famille'});
+      expect(b.now.projects.toSet(), a.now.projects.toSet());
+      expect(a.now.projectColors, {'Travail': blue, 'Famille': green});
+      expect(colors(), {
+        'Travail': blue,
+        'Famille': green,
+        'Personnel': PoulSubjects.of('Personnel').toARGB32(),
+      });
+      final sent = server.tables['poul_fichiers']!.length;
+      for (final d in [a, b, a]) {
+        await d.sync((_) => fail('nobody is asked'));
+      }
+      await planSync();
+      expect(server.tables['poul_fichiers']!.length, sent);
+    });
+
+    test('renamed and painted here: the same one over there', () async {
+      await a.rename('Travail', 'Boulot');
+      await a.color('Famille', blue);
+      await a.sync();
+      await planSync();
+      expect(rows['default-work']!.name, 'Boulot');
+      expect(rows['default-family']!.color, blue);
+      expect(rows, hasLength(3));
+      await b.sync((_) => fail('nobody is asked'));
+      expect(b.task('t').list, 'Boulot');
+      // For the widgets of that device.
+      expect(b.now.formerNames, {'Travail': 'Boulot'});
+      expect(b.now.projects, isNot(contains('Travail')));
+    });
+
+    test('renamed there: the tasks follow, on both devices at once', () async {
+      final before = a.task('t').updatedAt;
+      planSets('default-work', 'Boulot', green);
+      await planSync();
+      await Future.wait([
+        a.sync((_) => fail('nobody is asked')),
+        b.sync((_) => fail('nobody is asked')),
+      ]);
+      await a.sync((_) => fail('nobody is asked'));
+      await b.sync((_) => fail('nobody is asked'));
+      for (final d in [a, b]) {
+        expect(d.task('t').list, 'Boulot');
+        expect(d.task('t').updatedAt, before);
+        expect(d.now.projects.toSet(), {'Personnel', 'Boulot', 'Famille'});
+        expect(d.now.projectColors['Boulot'], green);
+        expect(d.now.formerNames, {'Travail': 'Boulot'});
+      }
+      await planSync();
+      expect(rows, hasLength(3));
+    });
+
+    test('two names exchanged there: no task changes hands', () async {
+      await a.put(Task(id: 'f', title: 'Vacances', list: 'Famille'));
+      await a.sync();
+      planSets('default-work', 'Famille', blue);
+      planSets('default-family', 'Travail', green);
+      await planSync();
+      await a.sync();
+      await b.sync();
+      for (final d in [a, b]) {
+        expect(d.task('t').list, 'Famille');
+        expect(d.task('f').list, 'Travail');
+        expect(d.now.projectColors['Famille'], blue);
+      }
+    });
+
+    test('removed there: the tasks stay, elsewhere', () async {
+      rows.remove('default-work');
+      await planSync();
+      await a.sync();
+      await b.sync();
+      await a.sync();
+      for (final d in [a, b]) {
+        expect(d.task('t').list, 'Personnel');
+        expect(d.now.projects.toSet(), {'Personnel', 'Famille'});
+      }
+    });
+
+    test('removed here: gone over there', () async {
+      await a.rename('Travail', null);
+      await a.sync();
+      await planSync();
+      expect(rows.keys, isNot(contains('default-work')));
+      await b.sync();
+      expect(b.now.projects, isNot(contains('Travail')));
+    });
+
+    test(
+      'a task put meanwhile in a renamed one goes with the others',
+      () async {
+        await a.rename('Travail', 'Boulot');
+        await a.sync();
+        await b.put(Task(id: 'n', title: 'Facture', list: 'Travail'));
+        await b.sync((_) => fail('nobody is asked'));
+        expect(b.task('n').list, 'Boulot');
+        expect(b.now.projects, isNot(contains('Travail')));
+        await a.sync();
+        expect(a.task('n').list, 'Boulot');
+        await planSync();
+        expect(rows, hasLength(3));
+      },
+    );
+
+    test('a device that joins does not bring back a removed one', () async {
+      await a.rename('Travail', null);
+      await a.sync();
+      final c = await device();
+      await c.account.signIn('lou@example.com', 'mot de passe');
+      expect(c.now.projects, contains('Travail'), reason: 'as installed');
+      await c.sync((_) => fail('nobody is asked'));
+      expect(c.now.projects.toSet(), {'Personnel', 'Famille'});
+      await planSync();
+      expect(colors().keys, isNot(contains('Travail')));
+    });
+
+    test('a colour chosen by a device still in 0.11 arrives there', () async {
+      b.account.editOwn(
+        'points',
+        (own) => own.put('project', 'Travail', {'color': green}),
+      );
+      await b.account.exchangeOwn('points');
+      await a.sync();
+      await planSync();
+      expect(colors()['Travail'], green);
+    });
+
+    test('without the common list, the tasks still go out', () async {
+      // A file of the personal space is announced but not there yet.
+      final space = a.account.personal.space.id;
+      plan.edit((p) => p.put('profile', 'me', {'name': 'Louise'}));
+      await plan.exchangePersonal();
+      plan.edit((p) => p.put('profile', 'me', {'name': 'Lou'}));
+      await plan.exchangePersonal();
+      final files = server.tables['poul_fichiers']!;
+      final hidden = files.entries.where(
+        (f) =>
+            f.value['espace_id'] == space &&
+            '${f.value['nom']}'.startsWith(plan.personal.device),
+      );
+      expect(hidden.length, greaterThan(1));
+      final kept = Map.of(files);
+      final gone =
+          (hidden.toList()..sort(
+                (x, y) => '${x.value['nom']}'.compareTo('${y.value['nom']}'),
+              ))
+              .reversed
+              .skip(1)
+              .first
+              .key;
+      files.remove(gone);
+      await a.put(Task(id: 'u', title: 'Urgent', list: 'Travail'));
+      await a.sync();
+      await b.sync();
+      expect(b.titles, contains('Urgent'));
+      files
+        ..clear()
+        ..addAll(kept);
+      await a.sync();
+      expect(a.now.projects, contains('Travail'));
+    });
+  });
+
+  test('changed during an exchange that renames or removes', () {
+    TaskSnapshot with_(
+      List<String> projects, [
+      List<Task> tasks = const [],
+      Map<String, String> former = const {},
+    ]) => TaskSnapshot(
+      tasks: tasks,
+      projects: projects,
+      deleted: {},
+      formerNames: former,
+    );
+    final started = with_(['Personnel', 'Travail', 'Jardin']);
+    final next = rebaseLocalEdits(
+      started,
+      with_(started.projects, [
+        Task(id: '1', title: 'Facture', list: 'Travail'),
+        Task(id: '2', title: 'Semis', list: 'Jardin'),
+      ]),
+      with_(['Personnel', 'Boulot'], [], {'Travail': 'Boulot'}),
+    );
+    expect(next.projects.toSet(), {'Personnel', 'Boulot'});
+    expect([for (final t in next.tasks) t.list], ['Boulot', 'Personnel']);
   });
 
   test('server away, then nothing is sent twice', () async {

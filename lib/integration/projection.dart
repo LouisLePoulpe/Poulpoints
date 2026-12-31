@@ -2,7 +2,17 @@ import 'package:poul_commun/poul_commun.dart';
 
 import '../models.dart';
 import '../project_colors.dart';
+import '../storage/task_repository.dart';
 import '../wall_time.dart';
+
+/// All that the widgets and the native reminders receive.
+Map<String, dynamic> projectSnapshot(TaskSnapshot snapshot) => {
+  ...projectTasks(snapshot.tasks, snapshot.projectColors),
+  // For a widget that shows one category: which ones exist, and what those
+  // that changed their name are called now.
+  'lists': [...snapshot.projects]..sort(),
+  'renamed': snapshot.formerNames,
+};
 
 /// Tasks handed to the widgets and the native reminders.
 ///

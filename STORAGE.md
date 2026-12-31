@@ -16,7 +16,7 @@ Si les anciennes données ou la base ne sont pas lisibles, l’application bloqu
 
 ## Garanties et limites
 
-- Une transaction enregistre l’ensemble tâches/projets/suppressions et la copie précédente.
+- Une transaction enregistre l’ensemble tâches/catégories/suppressions et la copie précédente.
 - Les écritures déclenchées rapidement sont exécutées dans l’ordre avec des snapshots figés.
 - Une révision détecte un client devenu obsolète ; le stockage fichier ajoute un verrou pendant toute la session pour éviter deux instances natives concurrentes.
 - Importer une sauvegarde ne remplace l’affichage qu’après validation et écriture réussie.

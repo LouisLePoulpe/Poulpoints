@@ -271,7 +271,7 @@ class _TaskEditorState extends State<TaskEditor> {
         DropdownButtonFormField<String>(
           isExpanded: true,
           initialValue: list,
-          decoration: const InputDecoration(labelText: 'Liste'),
+          decoration: const InputDecoration(labelText: 'Catégorie'),
           items: [
             for (final name in widget.lists)
               DropdownMenuItem(value: name, child: Text(name)),

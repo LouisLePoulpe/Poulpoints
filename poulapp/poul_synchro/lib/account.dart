@@ -593,6 +593,22 @@ class PoulAccount {
     }
   }
 
+  /// Exchanges the personal space now, for work that must not start from an
+  /// old copy. Throws when the server cannot be reached or when something is
+  /// missing; tells the other devices only when something was sent.
+  Future<void> exchangePersonal() async {
+    final replica = personal, sending = replica.hasUnsent;
+    final report = await replica.sync(EurobaseStore(api, replica.space.id));
+    if (replica.takeChanges().isNotEmpty) _changes.add(null);
+    if (!report.complete) throw const AccountException(AccountProblem.notReady);
+    if (!sending) return;
+    try {
+      await EurobaseLive.ring(api, replica.space.id, replica.device);
+    } catch (_) {
+      // The other devices will see it at their next exchange.
+    }
+  }
+
   // ---- For another app of the family, on the same device
 
   /// Everything another app needs to use this account. A secret.

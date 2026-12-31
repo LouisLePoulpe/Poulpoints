@@ -8,6 +8,7 @@ export 'src/account/open_account.dart';
 export 'src/account/workshop_page.dart';
 export 'src/art/look.dart';
 export 'src/art/poulpe.dart' hide parsePath;
+export 'src/categories.dart';
 export 'src/family.dart';
 export 'src/licenses.dart';
 export 'src/links.dart';

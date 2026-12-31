@@ -42,6 +42,25 @@ object Integration {
         return key
     }
     fun snapshot(c: Context) = JSONObject(prefs(c).getString("snapshot", "{\"tasks\":[]}")!!)
+
+    /** The categories there are; null before the app published them once. */
+    fun categories(data: JSONObject): List<String>? =
+        data.optJSONArray("lists")?.let { lists -> (0 until lists.length()).map { lists.getString(it) } }
+
+    /**
+     * The category a widget shows, empty for all of them. Renamed since, here
+     * or in PoulPlan: the widget follows. Gone: it shows everything again.
+     */
+    fun category(c: Context, widget: Int): String {
+        val key = "widget-list-$widget"
+        val chosen = prefs(c).getString(key, "")!!
+        val data = snapshot(c)
+        val names = categories(data) ?: return chosen
+        if (chosen.isEmpty() || chosen in names) return chosen
+        val now = data.optJSONObject("renamed")?.optString(chosen).orEmpty()
+        prefs(c).edit().putString(key, now).apply()
+        return now
+    }
     fun channel(c: Context) {
         if (Build.VERSION.SDK_INT >= 26) c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("tasks", "Rappels de tâches", NotificationManager.IMPORTANCE_HIGH))
     }
@@ -219,7 +238,7 @@ class PoulpointsWidget : AppWidgetProvider() {
         }
         fun render(c: Context, widget: Int): RemoteViews {
             val tasks = Integration.snapshot(c).getJSONArray("tasks")
-                val filter = Integration.prefs(c).getString("widget-list-$widget", "")!!
+                val filter = Integration.category(c, widget)
                 val selected = JSONArray()
                 for (n in 0 until tasks.length()) { val task = tasks.getJSONObject(n); if (filter.isEmpty() || task.getString("list") == filter) selected.put(task) }
 

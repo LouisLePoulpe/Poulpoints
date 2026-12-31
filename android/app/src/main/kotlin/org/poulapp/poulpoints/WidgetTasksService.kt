@@ -109,7 +109,7 @@ class TaskRows(private val context: Context, private val widget: Int) : RemoteVi
     private var tasks = emptyList<JSONObject>()
     override fun onCreate() { onDataSetChanged() }
     override fun onDataSetChanged() {
-        val filter = Integration.prefs(context).getString("widget-list-$widget", "")!!
+        val filter = Integration.category(context, widget)
         val data = Integration.snapshot(context).getJSONArray("tasks")
         tasks = (0 until data.length()).map { data.getJSONObject(it) }
             .filter { filter.isEmpty() || it.getString("list") == filter }

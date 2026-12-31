@@ -7,5 +7,5 @@ Icon=org.poulapp.poulpoints
 Exec=poulpoints
 Terminal=false
 Categories=Office;
-Keywords=tâches;rappels;projets;
+Keywords=tâches;rappels;catégories;projets;
 StartupWMClass=com.example.poulpoints

@@ -1,10 +1,10 @@
 # Données utilisées par PoulPoints
 
-Les tâches, projets, notes, lieux saisis, sous-tâches, étiquettes et rappels sont conservés sur l’appareil. Le lieu est un texte saisi par l’utilisateur ; PoulPoints n’utilise pas une localisation GPS pour cette fonctionnalité.
+Les tâches, catégories, notes, lieux saisis, sous-tâches, étiquettes et rappels sont conservés sur l’appareil. Le lieu est un texte saisi par l’utilisateur ; PoulPoints n’utilise pas une localisation GPS pour cette fonctionnalité.
 
-Si vous activez Cloud PoulApp/Supabase, les données de tâches et projets sont envoyées au serveur configuré pour les retrouver sur les appareils connectés au même compte. Le serveur traite aussi les données nécessaires à la connexion et ses journaux techniques. Les jetons de session natifs sont conservés par le coffre-fort du système ; le mot de passe n’est pas stocké dans les préférences de PoulPoints.
+Si vous activez Cloud PoulApp/Supabase, les données de tâches et catégories sont envoyées au serveur configuré pour les retrouver sur les appareils connectés au même compte. Le serveur traite aussi les données nécessaires à la connexion et ses journaux techniques. Les jetons de session natifs sont conservés par le coffre-fort du système ; le mot de passe n’est pas stocké dans les préférences de PoulPoints.
 
-Dans les versions construites pour le compte PoulApp, les tâches et projets sont chiffrés sur l’appareil avant l’envoi : le serveur, situé à Paris, garde des fichiers illisibles et l’adresse e-mail du compte. Le titre, la date et l’état des tâches datées sont aussi copiés, chiffrés, dans votre espace personnel, pour que vos autres applis PoulApp puissent les afficher. L’effacement des données en ligne se fait depuis « Mon compte » ; l’adresse e-mail ne peut être retirée que par l’administrateur.
+Dans les versions construites pour le compte PoulApp, les tâches et catégories sont chiffrées sur l’appareil avant l’envoi : le serveur, situé à Paris, garde des fichiers illisibles et l’adresse e-mail du compte. Le titre, la date et l’état des tâches datées sont aussi copiés, chiffrés, dans votre espace personnel, pour que vos autres applis PoulApp puissent les afficher. Le nom et la couleur des catégories y sont aussi : la liste est commune avec PoulPlan. L’effacement des données en ligne se fait depuis « Mon compte » ; l’adresse e-mail ne peut être retirée que par l’administrateur.
 
 Le compagnon KDE utilise une projection locale et une file de commandes. Les notifications peuvent révéler les titres selon les réglages du téléphone ou du bureau. Les exports de sauvegarde contiennent vos données : conservez-les dans un emplacement privé.
 

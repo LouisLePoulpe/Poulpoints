@@ -43,6 +43,7 @@ class CloudBaseline {
     required this.tasks,
     required this.projects,
     this.projectColors = const {},
+    this.categories = const {},
   });
   final String identity;
   final Map<String, CloudBaselineEntry> tasks;
@@ -50,11 +51,16 @@ class CloudBaseline {
 
   /// The colours at the last exchange. Only a PoulApp account carries them.
   final Map<String, int> projectColors;
+
+  /// The name of each category at the last exchange, by its number in the
+  /// common list of the family. Only a PoulApp account has one.
+  final Map<String, String> categories;
   Map<String, Object> toJson() => {
     'identity': identity,
     'tasks': tasks.map((k, v) => MapEntry(k, v.toJson())),
     'projects': projects.map((k, v) => MapEntry(k, v.toJson())),
     if (projectColors.isNotEmpty) 'projectColors': projectColors,
+    if (categories.isNotEmpty) 'categories': categories,
   };
   factory CloudBaseline.fromJson(Map<String, dynamic> data) {
     Map<String, CloudBaselineEntry> read(String key) =>
@@ -70,6 +76,9 @@ class CloudBaseline {
       projects: read('projects'),
       projectColors: Map<String, int>.from(
         data['projectColors'] as Map? ?? const {},
+      ),
+      categories: Map<String, String>.from(
+        data['categories'] as Map? ?? const {},
       ),
     );
   }
@@ -327,12 +336,19 @@ class CloudSync {
       final remoteSig = remote?.projectSignature;
       final baseSig = baseline?.projects[id]?.signature;
       var action = decideChange(localSig, remoteSig, baseSig);
+      if (action == CloudDecision.conflict && merge != null) {
+        // A device that joins, with a category removed since on the others:
+        // it goes, unless something is in it.
+        action = localTasks.values.any((t) => t.list == id)
+            ? CloudDecision.push
+            : CloudDecision.pull;
+      }
       if (action == CloudDecision.conflict && resolve != null) {
         action = await resolve(
           CloudConflict(
-            'Projet $id',
-            localSig == '#active' ? {'Projet': id} : null,
-            remoteSig == '#active' ? {'Projet': id} : null,
+            'Catégorie $id',
+            localSig == '#active' ? {'Catégorie': id} : null,
+            remoteSig == '#active' ? {'Catégorie': id} : null,
           ),
         );
         if (action != CloudDecision.push && action != CloudDecision.pull) {
@@ -343,7 +359,7 @@ class CloudSync {
       }
       switch (action) {
         case CloudDecision.conflict:
-          conflicts.add('Projet $id');
+          conflicts.add('Catégorie $id');
         case CloudDecision.push:
           if (localSig != null) {
             projectWrites.add(
@@ -361,7 +377,7 @@ class CloudSync {
           } else if (remote?.deleted == true) {
             localProjects.remove(id);
           } else {
-            conflicts.add('Projet disparu du serveur $id');
+            conflicts.add('Catégorie disparue du serveur $id');
           }
         case CloudDecision.unchanged:
           break;
@@ -382,6 +398,7 @@ class CloudSync {
       'projects': localProjects.toList(),
       'deleted': localDeleted,
       'projectColors': local.projectColors,
+      'formerNames': local.formerNames,
     });
     for (final project in candidate.projects) {
       if (!localProjects.contains(project)) {
@@ -394,7 +411,7 @@ class CloudSync {
             ..add(_CloudWrite(project, false, const {}, existing.revision));
         } else if (existing.deleted) {
           throw CloudException(
-            'Le projet $project a été supprimé dans le cloud.',
+            'La catégorie $project a été supprimée dans le cloud.',
           );
         }
       }
@@ -458,7 +475,9 @@ class CloudSync {
           ? '#active'
           : '#deleted';
       if (want != entry.value.projectSignature) {
-        throw CloudException('Modification distante du projet ${entry.key}.');
+        throw CloudException(
+          'Modification distante de la catégorie ${entry.key}.',
+        );
       }
     }
     final next = CloudBaseline(
@@ -627,11 +646,20 @@ TaskSnapshot rebaseLocalEdits(
       colors[project] = color;
     }
   }
-  return TaskSnapshot.fromJson({
+  final result = TaskSnapshot.fromJson({
     'schemaVersion': 3,
     'tasks': merged.values.map((t) => t.toJson()).toList(),
     'projects': projects.toList(),
     'deleted': deleted,
     'projectColors': colors,
+    // Renamed here meanwhile, or by the exchange.
+    'formerNames': {...current.formerNames, ...synchronized.formerNames},
+  });
+  // A task written meanwhile in a category the exchange renamed or removed:
+  // it follows the others, and does not bring the old name back.
+  return result.renameProjects({
+    for (final p in started.projects)
+      if (!synchronized.projects.contains(p) && result.projects.contains(p))
+        p: synchronized.formerNames[p],
   });
 }

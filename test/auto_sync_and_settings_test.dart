@@ -44,19 +44,19 @@ void main() {
       final rail = find.byType(NavigationRail);
       Finder tab(String label) =>
           find.descendant(of: rail, matching: find.text(label));
-      for (final label in ['À venir', 'Projets', 'Bilan']) {
+      for (final label in ['À venir', 'Catégories', 'Bilan']) {
         expect(
           tester.getCenter(tab(label)).dx,
           moreOrLessEquals(tester.getCenter(tab('Aujourd’hui')).dx, epsilon: 1),
         );
       }
       // Every list stays within reach.
-      await tester.tap(tab('Projets'));
+      await tester.tap(tab('Catégories'));
       await tester.pumpAndSettle();
       for (final list in ['Importantes', 'Terminées', 'Personnel', 'Travail']) {
         expect(find.text(list), findsOneWidget);
       }
-      expect(find.text('Nouveau projet'), findsOneWidget);
+      expect(find.text('Nouvelle catégorie'), findsOneWidget);
       await tester.tap(find.text('Travail'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Retour'));
@@ -67,7 +67,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Se connecter'), findsWidgets);
       expect(find.text('À propos'), findsOneWidget);
-      expect(find.text('Version 0.11.0 (build 33)'), findsOneWidget);
+      expect(find.text('Version 0.12.0 (build 34)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Sauvegardes'),
         110,
@@ -82,11 +82,11 @@ void main() {
       expect(find.text('Ancien serveur expérimental'), findsOneWidget);
       expect(find.text('Synchroniser avec l’ancien serveur'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Projet par défaut'),
+        find.text('Catégorie par défaut'),
         110,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('Projet par défaut'), findsOneWidget);
+      expect(find.text('Catégorie par défaut'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Apparence'),
         110,
@@ -120,20 +120,20 @@ void main() {
     // target text is BUILT; calling ensureVisible() before that throws
     // StateError: Bad state: No element.
     await tester.scrollUntilVisible(
-      find.text('Projet par défaut'),
+      find.text('Catégorie par défaut'),
       150,
       scrollable: find.byType(Scrollable).last,
     );
     // The newly built tile may still be partially outside the viewport.
     final defaultProjectTile = find.widgetWithText(
       ListTile,
-      'Projet par défaut',
+      'Catégorie par défaut',
     );
     await tester.ensureVisible(defaultProjectTile);
     await tester.pumpAndSettle();
     await tester.tap(defaultProjectTile);
     await tester.pumpAndSettle();
-    expect(find.text('Choisir le projet par défaut'), findsOneWidget);
+    expect(find.text('Choisir la catégorie par défaut'), findsOneWidget);
     await tester.tap(find.widgetWithText(SimpleDialogOption, 'Travail'));
     await tester.pumpAndSettle();
     final prefs = await SharedPreferences.getInstance();
@@ -144,7 +144,7 @@ void main() {
     await tester.pumpAndSettle();
     final listField = find.widgetWithText(
       DropdownButtonFormField<String>,
-      'Liste',
+      'Catégorie',
     );
     expect(
       tester.widget<DropdownButtonFormField<String>>(listField).initialValue,

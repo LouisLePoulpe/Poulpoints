@@ -1,8 +1,9 @@
 import 'dart:convert';
 
-import 'package:poul_synchro/account.dart';
+import 'package:poul_commun/poul_commun.dart';
 
 import '../models.dart';
+import '../project_colors.dart';
 import '../storage/task_repository.dart' show TaskSnapshot;
 import 'cloud_sync.dart';
 import 'supabase_cloud.dart' show CloudException;
@@ -106,17 +107,126 @@ class PoulCloud implements TaskCloud {
     Future<CloudDecision> Function(CloudConflict)? resolve,
   }) => _exchange(() async {
     final last = baseline(checkpoint);
-    return _withColors(
-      await CloudSync.synchronize(
-        cloud: this,
-        local: local,
-        baseline: last,
-        resolve: resolve,
-        merge: merge,
+    return _withCategories(
+      _withColors(
+        await CloudSync.synchronize(
+          cloud: this,
+          local: local,
+          baseline: last,
+          resolve: resolve,
+          merge: merge,
+        ),
+        last?.projectColors,
       ),
-      last?.projectColors,
+      last?.categories ?? const {},
     );
   });
+
+  /// Then the same list as in PoulPlan: what changed there since [last] comes
+  /// in, what changed here goes out.
+  Future<CloudSyncResult> _withCategories(
+    CloudSyncResult result,
+    Map<String, String> last,
+  ) async {
+    try {
+      await account.exchangePersonal();
+    } on AccountException {
+      // Something is still on its way: next time.
+      return _named(result, last);
+    }
+    // A task put here in a category that another device had renamed: it goes
+    // with the others, and the old name does not come back.
+    final agreed = account.agreedCategories(PoulApp.points);
+    final late = {
+      for (final MapEntry(key: id, value: old) in last.entries)
+        if (result.snapshot.projects.contains(old) &&
+            !agreed.containsValue(old))
+          if (agreed[id] case final name?
+              when result.snapshot.projects.contains(name))
+            old: name,
+    };
+    final here = result.snapshot.renameProjects(late);
+    final step = account.compareCategories(
+      PoulApp.points,
+      [
+        for (final p in here.projects)
+          OwnCategory(
+            p,
+            name: p,
+            color: projectColor(p, here.projectColors).toARGB32(),
+            chosen: here.projectColors.containsKey(p),
+          ),
+      ],
+      byName: true,
+      renamed: {
+        for (final MapEntry(key: id, value: name) in last.entries)
+          if (!here.projects.contains(name)) id: ?here.formerNames[name],
+      },
+    );
+    if (step.changes.isNotEmpty || late.isNotEmpty) {
+      // Written like any other change made here.
+      result = _withColors(
+        await CloudSync.synchronize(
+          cloud: this,
+          local: _changed(here, step.changes),
+          baseline: result.baseline,
+          merge: merge,
+        ),
+        result.baseline.projectColors,
+      );
+    }
+    step.commit();
+    // First, so that the other devices never see one without the other.
+    if (account.personal.hasUnsent) await account.exchangePersonal();
+    // Renamed by another device of the person: its tasks came with the new
+    // name, but a widget of this one may still know the former.
+    final names = {
+      for (final MapEntry(key: id, value: old) in last.entries)
+        if (step.names[id] case final name? when name != old)
+          if (!result.snapshot.projects.contains(old)) old: name,
+    };
+    return _named(
+      CloudSyncResult(result.snapshot.renameProjects(names), result.baseline),
+      step.names,
+    );
+  }
+
+  static TaskSnapshot _changed(
+    TaskSnapshot here,
+    List<CategoryChange> changes,
+  ) {
+    final next = here.renameProjects({
+      for (final c in changes)
+        if (here.projects.contains(c.ref))
+          if (c.removed) c.ref: null else if (c.name != c.ref) c.ref: c.name,
+    });
+    return next.copyWith(
+      projects: {
+        ...next.projects,
+        for (final c in changes)
+          if (!c.removed) c.name,
+      }.toList(),
+      projectColors: {
+        ...next.projectColors,
+        for (final c in changes)
+          if (!c.removed) c.name: c.color,
+      },
+    );
+  }
+
+  static CloudSyncResult _named(
+    CloudSyncResult result,
+    Map<String, String> categories,
+  ) => CloudSyncResult(
+    result.snapshot,
+    CloudBaseline(
+      identity: result.baseline.identity,
+      tasks: result.baseline.tasks,
+      projects: result.baseline.projects,
+      projectColors: result.baseline.projectColors,
+      categories: categories,
+    ),
+  );
 
   /// The colours of the projects, once these are the same on both sides: what
   /// was chosen here since [last] goes out, the rest comes in. Nobody is asked
@@ -141,12 +251,7 @@ class PoulCloud implements TaskCloud {
       }
     }
     return CloudSyncResult(
-      TaskSnapshot(
-        tasks: result.snapshot.tasks,
-        projects: result.snapshot.projects,
-        deleted: result.snapshot.deleted,
-        projectColors: colors,
-      ),
+      result.snapshot.copyWith(projectColors: colors),
       CloudBaseline(
         identity: result.baseline.identity,
         tasks: result.baseline.tasks,

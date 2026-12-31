@@ -247,6 +247,53 @@ void main() {
       expect(find.byTooltip('Nouvelle tâche'), findsOneWidget);
     },
   );
+
+  test('categories renamed all at once, their former names kept', () {
+    final before = TaskSnapshot(
+      tasks: [
+        Task(id: '1', title: 'Facture', list: 'Travail', updatedAt: 5),
+        Task(id: '2', title: 'Plage', list: 'Famille', updatedAt: 6),
+        Task(id: '3', title: 'Semis', list: 'Jardin', updatedAt: 7),
+      ],
+      projects: ['Travail', 'Famille', 'Jardin'],
+      deleted: {},
+      projectColors: {'Travail': 1, 'Famille': 2},
+    );
+    final next = before.renameProjects({
+      'Travail': 'Famille',
+      'Famille': 'Travail',
+      'Jardin': null,
+    });
+    expect(
+      [for (final t in next.tasks) t.list],
+      ['Famille', 'Travail', 'Famille'],
+    );
+    expect([for (final t in next.tasks) t.updatedAt], [5, 6, 7]);
+    expect(next.projects.toSet(), {'Travail', 'Famille'});
+    expect(next.projectColors, {'Famille': 1, 'Travail': 2});
+    expect(next.formerNames, isEmpty, reason: 'both names are in use');
+
+    final twice = before.renameProjects({'Travail': 'Boulot'}).renameProjects({
+      'Boulot': 'Bureau',
+    });
+    expect(twice.formerNames, {'Travail': 'Bureau', 'Boulot': 'Bureau'});
+    expect(twice.currentName('Travail'), 'Bureau');
+    expect(twice.currentName('Jardin'), 'Jardin');
+    expect(twice.currentName('Inconnu'), isNull);
+    expect(
+      TaskSnapshot.fromJson(twice.toJson()).formerNames,
+      twice.formerNames,
+    );
+    expect(twice.renameProjects({'Bureau': null}).formerNames, isEmpty);
+    // The last one goes: its tasks still need a category.
+    final alone = TaskSnapshot(
+      tasks: [Task(id: '1', title: 'Facture', list: 'Travail')],
+      projects: ['Travail'],
+      deleted: {},
+    ).renameProjects({'Travail': null});
+    expect(alone.projects, ['Personnel']);
+    expect(alone.tasks.single.list, 'Personnel');
+  });
 }
 
 class LoadFailureRepository extends TaskRepository {

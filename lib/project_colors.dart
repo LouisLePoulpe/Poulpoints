@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:poul_commun/poul_commun.dart';
 
-/// Colours offered for a project, in the order of the rainbow. Those of the
+/// Colours offered for a category, in the order of the rainbow. Those of the
 /// family come from [PoulSubjects]. The names are read by screen readers.
 const projectPalette = <(String, Color)>[
   ('Rouge', Color(0xFFD32F2F)),
@@ -20,53 +20,40 @@ const projectPalette = <(String, Color)>[
   ('Ardoise', PoulSubjects.slate),
 ];
 
-/// The colour chosen for [project], or else the one its name gives.
+/// The colour chosen for the category [project], or else the one its name
+/// gives.
 Color projectColor(String project, Map<String, int> chosen) =>
     switch (chosen[project]) {
       final int argb => Color(argb),
       null => PoulSubjects.of(project),
     };
 
-/// Asks for the colour of [project]. Null when nothing was chosen; the record
-/// holds null for « Automatique ».
-Future<({int? color})?> pickProjectColor(
-  BuildContext context,
-  String project,
-  int? current,
-) => showDialog<({int? color})>(
-  context: context,
-  builder: (context) => AlertDialog(
-    title: Text('Couleur de « $project »'),
-    content: SizedBox(
-      width: 340,
-      child: SingleChildScrollView(
-        child: ProjectColorChoice(
-          selected: current,
-          automatic: PoulSubjects.of(project),
-          onSelected: (color) => Navigator.pop(context, (color: color)),
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Annuler'),
-      ),
-    ],
-  ),
-);
+/// Asks for the name and the colour of a category: a new one, or [current].
+/// Null when nothing was decided.
+class CategoryDialog extends StatefulWidget {
+  const CategoryDialog({
+    super.key,
+    this.current,
+    this.color,
+    required this.taken,
+  });
 
-/// Asks for the name of a new project, and its colour if the person wants one.
-class NewProjectDialog extends StatefulWidget {
-  const NewProjectDialog({super.key});
+  final String? current;
+
+  /// The one it has, chosen or not.
+  final Color? color;
+
+  /// The other ones.
+  final Iterable<String> taken;
 
   @override
-  State<NewProjectDialog> createState() => _NewProjectDialogState();
+  State<CategoryDialog> createState() => _CategoryDialogState();
 }
 
-class _NewProjectDialogState extends State<NewProjectDialog> {
-  final _name = TextEditingController();
-  int? _color;
+class _CategoryDialogState extends State<CategoryDialog> {
+  late final _name = TextEditingController(text: widget.current);
+  late Color? _color = widget.color;
+  String? _error;
 
   @override
   void dispose() {
@@ -74,9 +61,25 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
     super.dispose();
   }
 
+  void _submit() {
+    final name = _name.text.trim(), key = categoryKey(name);
+    final error = name.isEmpty
+        ? 'Le nom est obligatoire'
+        : widget.taken.any((other) => categoryKey(other) == key)
+        ? 'Cette catégorie existe déjà'
+        : null;
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.pop(context, (name: name, color: _color?.toARGB32()));
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Nouveau projet'),
+    title: Text(
+      widget.current == null ? 'Nouvelle catégorie' : 'Modifier la catégorie',
+    ),
     content: SizedBox(
       width: 340,
       child: SingleChildScrollView(
@@ -88,14 +91,22 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
             const SizedBox(height: 8),
             TextField(
               controller: _name,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Nom du projet'),
+              // The keyboard would hide the colours.
+              autofocus: widget.current == null,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(labelText: 'Nom', errorText: _error),
+              onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: 16),
             const Text('Couleur'),
-            ProjectColorChoice(
-              selected: _color,
-              onSelected: (color) => setState(() => _color = color),
+            Wrap(
+              children: [
+                // Chosen in PoulPlan, which offers others.
+                if (widget.color case final own?
+                    when !projectPalette.any((c) => _same(c.$2, own)))
+                  _disc('Couleur actuelle', own),
+                for (final (name, color) in projectPalette) _disc(name, color),
+              ],
             ),
           ],
         ),
@@ -107,56 +118,19 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
         child: const Text('Annuler'),
       ),
       FilledButton(
-        onPressed: () =>
-            Navigator.pop(context, (name: _name.text.trim(), color: _color)),
-        child: const Text('Créer'),
+        onPressed: _submit,
+        child: Text(widget.current == null ? 'Créer' : 'Enregistrer'),
       ),
     ],
   );
-}
 
-class ProjectColorChoice extends StatelessWidget {
-  const ProjectColorChoice({
-    super.key,
-    required this.selected,
-    required this.onSelected,
-    this.automatic,
-  });
+  static bool _same(Color a, Color? b) => a.toARGB32() == b?.toARGB32();
 
-  /// Null for « Automatique ».
-  final int? selected;
-  final ValueChanged<int?> onSelected;
-
-  /// What « Automatique » gives, when the name is known.
-  final Color? automatic;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Wrap(
-        children: [
-          for (final (name, color) in projectPalette)
-            _Disc(
-              name: name,
-              color: color,
-              selected: selected == color.toARGB32(),
-              onTap: () => onSelected(color.toARGB32()),
-            ),
-        ],
-      ),
-      const SizedBox(height: 4),
-      ChoiceChip(
-        avatar: automatic == null || selected == null
-            ? null
-            : CircleAvatar(backgroundColor: automatic),
-        label: const Text('Automatique'),
-        tooltip: 'La couleur vient du nom du projet',
-        selected: selected == null,
-        onSelected: (_) => onSelected(null),
-      ),
-    ],
+  Widget _disc(String name, Color color) => _Disc(
+    name: name,
+    color: color,
+    selected: _same(color, _color),
+    onTap: () => setState(() => _color = color),
   );
 }
 

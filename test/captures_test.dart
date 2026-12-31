@@ -107,19 +107,19 @@ void main() {
       await tester.pumpAndSettle();
       final folder = dark ? 'dark' : 'light';
       await capture(tester, '$folder/Aujourdhui');
-      for (final tab in ['À venir', 'Projets', 'Bilan']) {
+      for (final tab in ['À venir', 'Catégories', 'Bilan']) {
         await tester.tap(find.text(tab).last);
         await tester.pumpAndSettle();
         await capture(tester, '$folder/${tab.replaceAll(' ', '-')}');
-        if (tab != 'Projets') continue;
+        if (tab != 'Catégories') continue;
         await tester.tap(find.byTooltip('Changer la couleur').first);
         await tester.pumpAndSettle();
         await capture(tester, '$folder/Couleur');
         await tester.tap(find.text('Annuler'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Nouveau projet'));
+        await tester.tap(find.text('Nouvelle catégorie'));
         await tester.pumpAndSettle();
-        await capture(tester, '$folder/Nouveau-projet');
+        await capture(tester, '$folder/Nouvelle-categorie');
         await tester.tap(find.text('Annuler'));
         await tester.pumpAndSettle();
       }

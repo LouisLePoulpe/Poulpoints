@@ -12,10 +12,11 @@ class WidgetConfigurationActivity : Activity() {
         setResult(RESULT_CANCELED)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
-        val tasks = Integration.snapshot(this).getJSONArray("tasks")
-        val lists = sortedSetOf<String>()
-        for(n in 0 until tasks.length()) lists.add(tasks.getJSONObject(n).getString("list"))
-        val choices = listOf("Tous les projets") + lists.toList()
+        val data = Integration.snapshot(this)
+        val tasks = data.getJSONArray("tasks")
+        val lists = (Integration.categories(data)
+            ?: (0 until tasks.length()).map { tasks.getJSONObject(it).getString("list") }).toSortedSet()
+        val choices = listOf("Toutes les catégories") + lists
         AlertDialog.Builder(this).setTitle("Quelles tâches afficher ?")
             .setItems(choices.toTypedArray()) { _, which ->
                 Integration.prefs(this).edit().putString("widget-list-$id", if(which==0) "" else choices[which]).commit()

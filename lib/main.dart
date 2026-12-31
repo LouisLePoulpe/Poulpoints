@@ -191,10 +191,17 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   final List<Task> _tasks = [];
   final List<String> _projects = ['Personnel', 'Travail'];
   final Map<String, int> _projectColors = {};
+
+  /// See [TaskSnapshot.formerNames].
+  final Map<String, String> _formerNames = {};
   Task? _selectedTask;
   bool _showStats = false;
   bool _showSettings = false;
   String _selection = _today;
+
+  /// The category on screen. Apart from [_selection]: PoulPlan may have one
+  /// called « Importantes ».
+  String? _category;
   bool _searching = false;
   String _search = '';
   bool _loaded = false;
@@ -211,7 +218,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       return true;
     }
     var succeeded = true;
-    final data = projectTasks(snapshot.tasks, snapshot.projectColors);
+    final data = projectSnapshot(snapshot);
     _bridgeWrites = _bridgeWrites.then((_) => _bridge.publish(data)).catchError(
       (Object error) {
         succeeded = false;
@@ -346,6 +353,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     projects: _projects,
     deleted: _deletions,
     projectColors: _projectColors,
+    formerNames: _formerNames,
   );
   void _apply(TaskSnapshot data) {
     _tasks
@@ -357,6 +365,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     _projectColors
       ..clear()
       ..addAll(data.projectColors);
+    _formerNames
+      ..clear()
+      ..addAll(data.formerNames);
+    // Renamed while on screen: its new name. Gone: back to the list.
+    if (_category case final shown?) _category = data.currentName(shown);
     _deletions
       ..clear()
       ..addAll(data.deleted);
@@ -576,11 +589,12 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         ),
       );
       if (accepted != true || !mounted) return;
-      await _repository!.save(previous);
-      await _publishIntegration(previous);
+      final restored = _withCurrentCategories(previous);
+      await _repository!.save(restored);
+      await _publishIntegration(restored);
       if (mounted) {
         setState(() {
-          _apply(previous);
+          _apply(restored);
           _saveError = null;
           _localEditRevision++;
         });
@@ -593,6 +607,21 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         );
       }
     }
+  }
+
+  /// The categories are also those of PoulPlan: taking older tasks back
+  /// neither removes one nor gives a former name again.
+  TaskSnapshot _withCurrentCategories(TaskSnapshot old) {
+    if (widget.account?.signedIn != true) return old;
+    final now = old.renameProjects({
+      for (final p in old.projects)
+        if (!_projects.contains(p)) p: ?_formerNames[p],
+    });
+    return now.copyWith(
+      projects: {...now.projects, ..._projects}.toList(),
+      projectColors: {..._projectColors, ...now.projectColors},
+      formerNames: {..._formerNames, ...now.formerNames},
+    );
   }
 
   void _change(Task changed) {
@@ -675,6 +704,12 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         fresh = false;
       }
     });
+    if (!fresh &&
+        account.signedIn &&
+        account.categoriesWaiting(PoulApp.points)) {
+      // Changed in PoulPlan.
+      _scheduleCloudSync(delay: Duration.zero);
+    }
     if (fresh) _scheduleCloudSync(delay: const Duration(milliseconds: 400));
   }
 
@@ -837,7 +872,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       final t = Task.fromJson(data);
       return [
         t.title,
-        'Projet : ${t.list}',
+        'Catégorie : ${t.list}',
         'Terminée : ${t.done ? "oui" : "non"}',
         'Priorité : ${t.priority ? "importante" : "normale"}',
         'Échéance : ${t.dueDate == null ? "aucune" : formatDeadline(t.dueDate!, t.hasDueTime)}',
@@ -1135,6 +1170,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         'schemaVersion': 3,
         // This server knows nothing of them.
         'projectColors': _projectColors,
+        'formerNames': _formerNames,
         ...data,
       });
       await _repository!.save(received);
@@ -1202,7 +1238,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     if (accepted == true) {
       try {
         final parsed = jsonDecode(pasted.text) as Map<String, dynamic>;
-        final imported = TaskSnapshot.fromJson(parsed);
+        final imported = _withCurrentCategories(TaskSnapshot.fromJson(parsed));
         await _repository!.save(imported);
         await _publishIntegration(imported);
         if (!mounted) return;
@@ -1234,14 +1270,15 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       if (_projects.isEmpty) 'Personnel',
       if (existing != null) existing.list,
     }.toList()..sort();
+    final known = {..._projects};
     final useFullScreen = MediaQuery.sizeOf(context).width < 600;
     final editor = TaskEditor(
       existing: existing,
       lists: lists,
       initialList: resolveInitialProject(
         lists,
-        selectedProject: _projects.contains(_selection) ? _selection : null,
-        preferredProject: _defaultProject,
+        selectedProject: _category,
+        preferredProject: _preferredProject,
       ),
       fullScreen: useFullScreen,
       // Created from « Aujourd’hui »: it must appear there.
@@ -1259,13 +1296,22 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     if (!mounted) return;
     _editorOpen = false;
     if (result == null) return;
+    // Its category may have changed its name, or gone, in the meantime.
+    final list = known.contains(result.list) && !_projects.contains(result.list)
+        ? _formerNames[result.list] ?? categoryAfter(_projects)
+        : result.list;
     if (existing == null) {
-      setState(() => _tasks.add(result.copyWith()));
+      setState(() => _tasks.add(result.copyWith(list: list)));
       _save();
     } else {
-      _change(result.copyWith());
+      _change(result.copyWith(list: list));
     }
   }
+
+  /// The default category, by the name it has now.
+  String? get _preferredProject => _projects.contains(_defaultProject)
+      ? _defaultProject
+      : _formerNames[_defaultProject];
 
   bool _isToday(DateTime? date) {
     final now = DateTime.now();
@@ -1284,6 +1330,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           ].join(' ').toLowerCase().contains(_search.toLowerCase())) {
         return false;
       }
+      if (_category case final category?) {
+        return task.list == category && !task.done;
+      }
       switch (_selection) {
         case 'Aujourd’hui':
           return _isToday(task.dueDate) && !task.done;
@@ -1294,7 +1343,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         case 'Toutes':
           return !task.done;
         default:
-          return task.list == _selection && !task.done;
+          return false;
       }
     }).toList();
     filtered.sort((a, b) {
@@ -1313,7 +1362,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     if (!_canEdit || _cloudSyncing) return;
     final targets = _projects.where((p) => p != name).toList();
     if (targets.isEmpty) {
-      targets.add(name == 'Sans projet' ? 'Personnel' : 'Sans projet');
+      targets.add(name == 'Personnel' ? 'Sans catégorie' : 'Personnel');
     }
     var target = targets.first;
     final count = _tasks.where((t) => t.list == name).length;
@@ -1326,7 +1375,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '$count tâche(s), y compris les tâches terminées, seront conservées dans la liste choisie.',
+                [
+                  '$count tâche(s), y compris les tâches terminées, seront conservées dans la catégorie choisie.',
+                  if (widget.account?.signedIn ?? false)
+                    '« $name » disparaît aussi de PoulPlan ; ses événements y restent, sans catégorie.',
+                ].join('\n\n'),
               ),
               DropdownButton<String>(
                 value: target,
@@ -1345,7 +1398,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Déplacer et supprimer le projet'),
+              child: const Text('Déplacer et supprimer'),
             ),
           ],
         ),
@@ -1361,7 +1414,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       _projects.remove(name);
       _projectColors.remove(name);
       if (!_projects.contains(target)) _projects.add(target);
-      if (_selection == name) _selection = target;
+      _formerNames.removeWhere((_, now) => now == name);
+      if (_category == name) _category = target;
       if (_defaultProject == name) _defaultProject = target;
     });
     final saved = await _save();
@@ -1403,45 +1457,48 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _chooseProjectColor(String name) async {
-    if (!_canEdit) return;
-    final chosen = await pickProjectColor(context, name, _projectColors[name]);
-    // Another device may have removed the project meanwhile.
-    if (chosen == null || !mounted || !_canEdit || !_projects.contains(name)) {
-      return;
-    }
-    if (chosen.color == _projectColors[name]) return;
-    setState(() => _setProjectColor(name, chosen.color));
-    await _save();
-  }
+  Future<({String name, int? color})?> _askCategory([String? current]) =>
+      showDialog<({String name, int? color})>(
+        context: context,
+        builder: (_) => CategoryDialog(
+          current: current,
+          color: current == null ? null : projectColor(current, _projectColors),
+          taken: _projects.where((p) => p != current),
+        ),
+      );
 
-  void _setProjectColor(String name, int? color) {
-    if (color == null) {
-      _projectColors.remove(name);
-    } else {
-      _projectColors[name] = color;
-    }
+  Future<void> _editProject(String name) async {
+    if (!_canEdit) return;
+    final shown = projectColor(name, _projectColors).toARGB32();
+    final edited = await _askCategory(name);
+    if (edited == null || !mounted || !_canEdit) return;
+    // Another device may have renamed or removed it meanwhile.
+    final now = _snapshot.currentName(name);
+    if (now == null) return;
+    final wanted = edited.name != name && !_projects.contains(edited.name)
+        ? edited.name
+        : now;
+    if (wanted == now && edited.color == shown) return;
+    final next = _snapshot.renameProjects({if (wanted != now) now: wanted});
+    setState(() {
+      _apply(next);
+      // Chosen or not, the colour stays with the category, not with its name.
+      if (edited.color case final color?) _projectColors[wanted] = color;
+    });
+    await _save();
   }
 
   Future<void> _createProject() async {
     if (!_canEdit) return;
-    final created = await showDialog<({String name, int? color})>(
-      context: context,
-      builder: (_) => const NewProjectDialog(),
-    );
-    if (created == null || !mounted) return;
+    final created = await _askCategory();
+    if (created == null || !mounted || !_canEdit) return;
     final (:name, :color) = created;
-    if (name.isEmpty ||
-        _projects.contains(name) ||
-        ['Toutes', 'Aujourd’hui', 'Importantes', 'Terminées'].contains(name)) {
-      return;
-    }
+    if (_projects.contains(name)) return;
     setState(() {
       _projects.add(name);
-      _setProjectColor(name, color);
-      _selection = name;
-      _showStats = false;
-      _showSettings = false;
+      _formerNames.remove(name);
+      if (color != null) _projectColors[name] = color;
+      _openCategory(name);
     });
     _save();
   }
@@ -1846,17 +1903,17 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             if (late > 0) '$late en retard',
           ].join(', '),
         ),
-        const PoulSection('Par projet'),
+        const PoulSection('Par catégorie'),
         for (final p in [..._projects]..sort())
           () {
             final tasks = _tasks.where((t) => t.list == p);
             return PoulRow(
               title: p,
               subject: projectColor(p, _projectColors),
-              leading: const Icon(Icons.folder_outlined),
+              leading: const Icon(Icons.label_outline),
               subtitle:
                   '${tasks.where((t) => t.done).length}/${tasks.length} terminées',
-              onTap: () => _select(p),
+              onTap: () => setState(() => _openCategory(p)),
             );
           }(),
       ],
@@ -1875,7 +1932,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Projet par défaut non enregistré : $error')),
+          SnackBar(
+            content: Text('Catégorie par défaut non enregistrée : $error'),
+          ),
         );
       }
     }
@@ -1886,7 +1945,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     final chosen = await showDialog<String>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        title: const Text('Choisir le projet par défaut'),
+        title: const Text('Choisir la catégorie par défaut'),
         children: [
           for (final project in _projects)
             SimpleDialogOption(
@@ -1896,7 +1955,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
                   Icon(
                     resolveInitialProject(
                               _projects,
-                              preferredProject: _defaultProject,
+                              preferredProject: _preferredProject,
                             ) ==
                             project
                         ? Icons.radio_button_checked
@@ -2065,11 +2124,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           ]),
         _settingsGroup('Organisation', [
           ListTile(
-            leading: const Icon(Icons.folder_outlined),
-            title: const Text('Projet par défaut'),
+            leading: const Icon(Icons.label_outline),
+            title: const Text('Catégorie par défaut'),
             subtitle: Text(
-              'Actuel : ${resolveInitialProject(_projects, preferredProject: _defaultProject)}. '
-              'Utilisé pour les tâches créées depuis les vues générales.',
+              'Actuelle : ${resolveInitialProject(_projects, preferredProject: _preferredProject)}. '
+              'Utilisée pour les tâches créées depuis les vues générales.',
             ),
             trailing: const Icon(Icons.chevron_right),
             enabled: _projects.isNotEmpty,
@@ -2129,7 +2188,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
 
   static const _today = 'Aujourd’hui';
   static const _coming = 'Toutes';
-  static const _projectsHub = 'Projets';
+  static const _projectsHub = 'Catégories';
 
   /// Which of the four tabs shows the current view.
   int get _tab => _showStats
@@ -2149,10 +2208,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       icon: Icon(Icons.upcoming_outlined),
       label: 'À venir',
     ),
-    NavigationDestination(
-      icon: Icon(Icons.folder_outlined),
-      label: _projectsHub,
-    ),
+    NavigationDestination(icon: Icon(Icons.label_outline), label: _projectsHub),
     NavigationDestination(icon: Icon(Icons.bar_chart_rounded), label: 'Bilan'),
   ];
 
@@ -2165,12 +2221,19 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
 
   void _select(String name) => setState(() {
     _selection = name;
+    _category = null;
     _showStats = false;
     _showSettings = false;
     _selectedTask = null;
     _search = '';
     _searching = false;
   });
+
+  /// Inside « Catégories ».
+  void _openCategory(String name) {
+    _select(_projectsHub);
+    _category = name;
+  }
 
   void _openStats() => setState(() {
     _showStats = true;
@@ -2185,9 +2248,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     _searching = false;
   });
 
-  /// Inside a project or the settings, « retour » goes back up one level.
+  /// Inside a category or the settings, « retour » goes back up one level.
   bool get _canGoUp =>
-      _showSettings || _searching || (_tab == 2 && _selection != _projectsHub);
+      _showSettings ||
+      _searching ||
+      (_tab == 2 && (_category != null || _selection != _projectsHub));
 
   void _goUp() => setState(() {
     if (_searching) {
@@ -2197,6 +2262,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       _showSettings = false;
     } else {
       _selection = _projectsHub;
+      _category = null;
     }
   });
 
@@ -2324,7 +2390,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         )
       : null;
 
-  /// « Projets »: the lists that have no tab of their own.
+  /// « Catégories »: the lists that have no tab of their own.
   Widget _projectsPage() {
     final open = _tasks.where((t) => !t.done);
     final names = [..._projects]..sort();
@@ -2334,22 +2400,23 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           subtitle: name == 'Terminées' ? null : countLabel(count),
           subject: project ? projectColor(name, _projectColors) : null,
           leading: Icon(icon),
-          onTap: () => _select(name),
+          onTap: () =>
+              project ? setState(() => _openCategory(name)) : _select(name),
           trailing: project
               ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      tooltip: 'Changer la couleur',
+                      tooltip: 'Modifier cette catégorie',
                       icon: Icon(
                         Icons.palette,
                         size: 22,
                         color: projectColor(name, _projectColors),
                       ),
-                      onPressed: () => _chooseProjectColor(name),
+                      onPressed: () => _editProject(name),
                     ),
                     IconButton(
-                      tooltip: 'Supprimer ce projet',
+                      tooltip: 'Supprimer cette catégorie',
                       icon: const Icon(Icons.delete_outline, size: 20),
                       onPressed: () => _deleteProject(name),
                     ),
@@ -2366,11 +2433,11 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           open.where((t) => t.priority).length,
         ),
         row('Terminées', Icons.check_circle_outline, 0),
-        const PoulSection('Mes projets'),
+        const PoulSection('Mes catégories'),
         for (final name in names)
           row(
             name,
-            Icons.folder_outlined,
+            Icons.label_outline,
             open.where((t) => t.list == name).length,
             project: true,
           ),
@@ -2378,7 +2445,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         OutlinedButton.icon(
           onPressed: _createProject,
           icon: const Icon(Icons.add),
-          label: const Text('Nouveau projet'),
+          label: const Text('Nouvelle catégorie'),
         ),
       ],
     );
@@ -2392,7 +2459,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       ? 'Rechercher'
       : _selection == _coming
       ? 'À venir'
-      : _selection;
+      : _category ?? _selection;
 
   String get _subtitle {
     final open = _tasks.where((t) => !t.done).toList();
@@ -2400,13 +2467,14 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     if (_showStats) return 'Ta progression en un coup d’œil';
     if (_searching) return 'Titre ou étiquette';
     final now = DateTime.now();
+    if (_category != null) return countLabel(_visibleTasks.length);
     return switch (_selection) {
       _today => countLabel(
         open.where((t) => (daysUntil(t, now) ?? 1) <= 0).length,
         _tasks.where((t) => finishedToday(t, now)).length,
       ),
       _projectsHub =>
-        '${_projects.length} projet${_projects.length > 1 ? 's' : ''}',
+        '${_projects.length} catégorie${_projects.length > 1 ? 's' : ''}',
       'Terminées' => () {
         final done = _tasks.length - open.length;
         return '$done tâche${done > 1 ? 's' : ''} terminée${done > 1 ? 's' : ''}';
@@ -2512,7 +2580,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
               ? _settingsContent()
               : _showStats
               ? _statistics()
-              : _selection == _projectsHub && !_searching
+              : _selection == _projectsHub && _category == null && !_searching
               ? _projectsPage()
               : _taskList(isWide: isWide),
         ),

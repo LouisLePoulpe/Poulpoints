@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:poul_commun/poul_commun.dart' show categoryAfter;
 import 'package:sembast/sembast.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,22 +15,94 @@ class TaskSnapshot {
     required List<String> projects,
     required Map<String, int> deleted,
     Map<String, int> projectColors = const {},
+    Map<String, String> formerNames = const {},
   }) : tasks = List.unmodifiable(tasks),
        projects = List.unmodifiable(projects),
        deleted = Map.unmodifiable(deleted),
-       projectColors = Map.unmodifiable(projectColors);
+       projectColors = Map.unmodifiable(projectColors),
+       formerNames = Map.unmodifiable(formerNames);
   final List<Task> tasks;
   final List<String> projects;
   final Map<String, int> deleted;
 
   /// The colours chosen by the person, as ARGB; the others follow the name.
   final Map<String, int> projectColors;
+
+  /// Categories renamed since: their old name, and the one they have now. For
+  /// what still knows the old one: a widget, an editor left open, the common
+  /// list of the family. Stays on this device.
+  final Map<String, String> formerNames;
+
+  TaskSnapshot copyWith({
+    List<Task>? tasks,
+    List<String>? projects,
+    Map<String, int>? projectColors,
+    Map<String, String>? formerNames,
+  }) => TaskSnapshot(
+    tasks: tasks ?? this.tasks,
+    projects: projects ?? this.projects,
+    deleted: deleted,
+    projectColors: projectColors ?? this.projectColors,
+    formerNames: formerNames ?? this.formerNames,
+  );
+
+  /// With other names for its categories, all given at once: two of them may
+  /// exchange theirs. Null removes one; its tasks go to [categoryAfter]. The
+  /// tasks keep their date of change: every device does the same.
+  TaskSnapshot renameProjects(Map<String, String?> names) {
+    if (names.isEmpty) return this;
+    final kept = <String>{
+      for (final p in projects)
+        if (!names.containsKey(p)) p,
+      ...names.values.nonNulls,
+    };
+    final after = categoryAfter(kept);
+    String now(String name) =>
+        names.containsKey(name) ? names[name] ?? after : name;
+    final used = {for (final t in tasks) now(t.list)};
+    return TaskSnapshot(
+      tasks: [
+        for (final t in tasks)
+          if (now(t.list) case final list when list != t.list)
+            Task.fromJson({...t.toJson(), 'list': list})
+          else
+            t,
+      ],
+      // Tasks always have a category, be it a new one.
+      projects: {...kept, ...used}.toList(),
+      deleted: deleted,
+      projectColors: {
+        for (final MapEntry(:key, :value) in projectColors.entries)
+          if (!names.containsKey(key))
+            key: value
+          else if (names[key] case final name?)
+            name: value,
+      },
+      formerNames: _following(formerNames, names, {...kept, ...used}),
+    );
+  }
+
+  static Map<String, String> _following(
+    Map<String, String> before,
+    Map<String, String?> names,
+    Set<String> now,
+  ) => {
+    for (final MapEntry(key: old, value: name) in before.entries)
+      old: names.containsKey(name) ? names[name] ?? '' : name,
+    for (final MapEntry(key: old, value: name) in names.entries) old: ?name,
+  }..removeWhere((old, name) => now.contains(old) || !now.contains(name));
+
+  /// The name [project] has now, or null when it is gone.
+  String? currentName(String project) =>
+      projects.contains(project) ? project : formerNames[project];
+
   Map<String, dynamic> toJson() => {
     'schemaVersion': 3,
     'tasks': tasks.map((t) => t.toJson()).toList(),
     'projects': projects,
     'deleted': deleted,
     if (projectColors.isNotEmpty) 'projectColors': projectColors,
+    if (formerNames.isNotEmpty) 'formerNames': formerNames,
   };
   factory TaskSnapshot.fromJson(Map<String, dynamic> data) {
     if (data['schemaVersion'] != 3) {
@@ -97,7 +170,7 @@ class TaskSnapshot {
         projects.any((p) => p.trim().isEmpty) ||
         deleted.values.any((v) => v < 0)) {
       throw const FormatException(
-        'Sauvegarde invalide : tâches ou projets incohérents',
+        'Sauvegarde invalide : tâches ou catégories incohérentes',
       );
     }
     for (final t in tasks) {
@@ -112,6 +185,12 @@ class TaskSnapshot {
         for (final MapEntry(:key, :value)
             in (data['projectColors'] as Map? ?? const {}).entries)
           if (value is int && projects.contains(key)) key as String: value,
+      },
+      formerNames: {
+        for (final MapEntry(:key, :value)
+            in (data['formerNames'] as Map? ?? const {}).entries)
+          if (!projects.contains(key) && projects.contains(value))
+            key as String: value as String,
       },
     );
   }
@@ -285,12 +364,7 @@ class TaskRepository {
               snoozedUntil: DateTime.now().add(const Duration(minutes: 10)),
             )
           : completeTask(tasks[index], true);
-      final next = TaskSnapshot(
-        tasks: tasks,
-        projects: snapshot.projects,
-        deleted: snapshot.deleted,
-        projectColors: snapshot.projectColors,
-      );
+      final next = snapshot.copyWith(tasks: tasks);
       receipts.add(token);
       if (receipts.length > 256) receipts.removeRange(0, receipts.length - 256);
       await _records.record('previous').put(txn, current);

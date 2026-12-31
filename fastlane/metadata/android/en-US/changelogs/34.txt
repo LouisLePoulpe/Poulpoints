@@ -1,0 +1,2 @@
+Projects are now categories, the same as in PoulPlan: what you change in one app changes in the other (with a PoulApp account).
+A category can now be renamed.
