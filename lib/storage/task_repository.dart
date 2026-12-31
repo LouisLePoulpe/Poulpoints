@@ -13,17 +13,23 @@ class TaskSnapshot {
     required List<Task> tasks,
     required List<String> projects,
     required Map<String, int> deleted,
+    Map<String, int> projectColors = const {},
   }) : tasks = List.unmodifiable(tasks),
        projects = List.unmodifiable(projects),
-       deleted = Map.unmodifiable(deleted);
+       deleted = Map.unmodifiable(deleted),
+       projectColors = Map.unmodifiable(projectColors);
   final List<Task> tasks;
   final List<String> projects;
   final Map<String, int> deleted;
+
+  /// The colours chosen by the person, as ARGB; the others follow the name.
+  final Map<String, int> projectColors;
   Map<String, dynamic> toJson() => {
     'schemaVersion': 3,
     'tasks': tasks.map((t) => t.toJson()).toList(),
     'projects': projects,
     'deleted': deleted,
+    if (projectColors.isNotEmpty) 'projectColors': projectColors,
   };
   factory TaskSnapshot.fromJson(Map<String, dynamic> data) {
     if (data['schemaVersion'] != 3) {
@@ -101,6 +107,12 @@ class TaskSnapshot {
       tasks: tasks,
       projects: projects.toSet().toList(),
       deleted: deleted,
+      projectColors: {
+        // A colour is never worth refusing a backup for.
+        for (final MapEntry(:key, :value)
+            in (data['projectColors'] as Map? ?? const {}).entries)
+          if (value is int && projects.contains(key)) key as String: value,
+      },
     );
   }
 }
@@ -277,6 +289,7 @@ class TaskRepository {
         tasks: tasks,
         projects: snapshot.projects,
         deleted: snapshot.deleted,
+        projectColors: snapshot.projectColors,
       );
       receipts.add(token);
       if (receipts.length > 256) receipts.removeRange(0, receipts.length - 256);

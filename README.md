@@ -12,6 +12,10 @@ Tâches et sous-tâches, projets, priorités, échéances datées et horaires, l
 
 La suppression d’un projet transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
 
+## Version 0.11.0
+
+La couleur de chaque projet se choisit : palette à côté de son nom dans « Projets », ou dès la création. « Automatique » rend la couleur tirée du nom. Les tâches du projet et les widgets Android et KDE la prennent aussi. Avec un compte PoulApp, elle suit sur les autres appareils, chiffrée comme le reste ; si deux appareils la changent, la dernière synchronisée reste, sans rien demander. Un appareil encore en 0.10.0 ne la voit pas et ne la perd pas. Le cloud Supabase ne la transporte pas. Application Android : versionCode 33.
+
 ## Version 0.10.0
 
 « La famille Poulp » (toucher le poulpe) installe et met à jour les autres applis PoulApp. Avec un compte PoulApp, les nouvelles versions sont proposées à l’ouverture, au plus toutes les six heures ; « Plus tard » les met de côté une semaine. Le fichier vient de GitHub ; son empreinte et sa signature sont contrôlées, puis Android demande une confirmation. Sans compte, rien n’est demandé à GitHub tant que cet écran n’est pas ouvert. Application Android : versionCode 32.

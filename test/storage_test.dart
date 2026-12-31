@@ -138,6 +138,29 @@ void main() {
     },
   );
 
+  test('Chosen colours are kept, an odd one never refuses a backup', () {
+    final kept = TaskSnapshot.fromJson(
+      jsonDecode(
+        jsonEncode({
+          'schemaVersion': 3,
+          'tasks': [],
+          'projects': ['Personnel', 'Travail'],
+          'deleted': {},
+          'projectColors': {
+            'Travail': 0xFF2F6BEA,
+            'Personnel': 'bleu',
+            'Parti': 0xFF2F6BEA,
+          },
+        }),
+      ) as Map<String, dynamic>,
+    );
+    expect(kept.projectColors, {'Travail': 0xFF2F6BEA});
+    expect(TaskSnapshot.fromJson(kept.toJson()).projectColors, {
+      'Travail': 0xFF2F6BEA,
+    });
+    expect(sample('Titre').toJson().keys, isNot(contains('projectColors')));
+  });
+
   test('Invalid dates, unknown recurrence and duplicate IDs are rejected', () {
     final data = sample('Valide').toJson();
     for (final field in [

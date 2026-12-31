@@ -25,6 +25,7 @@ import 'integration/family_links.dart';
 import 'integration/platform_bridge.dart';
 import 'integration/projection.dart';
 import 'integration/runtime.dart';
+import 'project_colors.dart';
 export 'models.dart' show Task, Subtask;
 import 'storage/task_repository.dart';
 
@@ -189,6 +190,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   bool _syncing = false;
   final List<Task> _tasks = [];
   final List<String> _projects = ['Personnel', 'Travail'];
+  final Map<String, int> _projectColors = {};
   Task? _selectedTask;
   bool _showStats = false;
   bool _showSettings = false;
@@ -209,7 +211,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       return true;
     }
     var succeeded = true;
-    final data = projectTasks(snapshot.tasks);
+    final data = projectTasks(snapshot.tasks, snapshot.projectColors);
     _bridgeWrites = _bridgeWrites.then((_) => _bridge.publish(data)).catchError(
       (Object error) {
         succeeded = false;
@@ -339,8 +341,12 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   // A slow cloud request should not prevent working offline.
   bool get _canEdit =>
       _loaded && !_syncing && !_cloudApplying && !_widgetApplying;
-  TaskSnapshot get _snapshot =>
-      TaskSnapshot(tasks: _tasks, projects: _projects, deleted: _deletions);
+  TaskSnapshot get _snapshot => TaskSnapshot(
+    tasks: _tasks,
+    projects: _projects,
+    deleted: _deletions,
+    projectColors: _projectColors,
+  );
   void _apply(TaskSnapshot data) {
     _tasks
       ..clear()
@@ -348,6 +354,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     _projects
       ..clear()
       ..addAll(data.projects);
+    _projectColors
+      ..clear()
+      ..addAll(data.projectColors);
     _deletions
       ..clear()
       ..addAll(data.deleted);
@@ -912,11 +921,8 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         throw StateError('Sauvegarde locale impossible.');
       }
       final localVersion = _localEditRevision;
-      final localCopy = TaskSnapshot(
-        tasks: List<Task>.of(_tasks),
-        projects: List<String>.of(_projects),
-        deleted: Map<String, int>.of(_deletions),
-      );
+      // A copy: it does not follow what changes here meanwhile.
+      final localCopy = _snapshot;
       final prefs = await SharedPreferences.getInstance();
       final resolve = silent ? null : _resolveCloudConflict;
       final result = cloud is PoulCloud
@@ -1125,7 +1131,12 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       }
       final data =
           jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      final received = TaskSnapshot.fromJson({'schemaVersion': 3, ...data});
+      final received = TaskSnapshot.fromJson({
+        'schemaVersion': 3,
+        // This server knows nothing of them.
+        'projectColors': _projectColors,
+        ...data,
+      });
       await _repository!.save(received);
       await _publishIntegration(received);
       if (!mounted) return;
@@ -1148,12 +1159,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
 
   Future<void> _exportBackup() async {
     if (!_loaded) return;
-    final payload = jsonEncode({
-      'schemaVersion': 3,
-      'tasks': _tasks.map((t) => t.toJson()).toList(),
-      'projects': _projects,
-      'deleted': _deletions,
-    });
+    final payload = jsonEncode(_snapshot.toJson());
     await Clipboard.setData(ClipboardData(text: payload));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1353,6 +1359,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         }
       }
       _projects.remove(name);
+      _projectColors.remove(name);
       if (!_projects.contains(target)) _projects.add(target);
       if (_selection == name) _selection = target;
       if (_defaultProject == name) _defaultProject = target;
@@ -1396,39 +1403,42 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _chooseProjectColor(String name) async {
+    if (!_canEdit) return;
+    final chosen = await pickProjectColor(context, name, _projectColors[name]);
+    // Another device may have removed the project meanwhile.
+    if (chosen == null || !mounted || !_canEdit || !_projects.contains(name)) {
+      return;
+    }
+    if (chosen.color == _projectColors[name]) return;
+    setState(() => _setProjectColor(name, chosen.color));
+    await _save();
+  }
+
+  void _setProjectColor(String name, int? color) {
+    if (color == null) {
+      _projectColors.remove(name);
+    } else {
+      _projectColors[name] = color;
+    }
+  }
+
   Future<void> _createProject() async {
     if (!_canEdit) return;
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
+    final created = await showDialog<({String name, int? color})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Nouveau projet'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nom du projet'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Créer'),
-          ),
-        ],
-      ),
+      builder: (_) => const NewProjectDialog(),
     );
-    controller.dispose();
-    if (name == null ||
-        name.isEmpty ||
+    if (created == null || !mounted) return;
+    final (:name, :color) = created;
+    if (name.isEmpty ||
         _projects.contains(name) ||
         ['Toutes', 'Aujourd’hui', 'Importantes', 'Terminées'].contains(name)) {
       return;
     }
     setState(() {
       _projects.add(name);
+      _setProjectColor(name, color);
       _selection = name;
       _showStats = false;
       _showSettings = false;
@@ -1842,7 +1852,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
             final tasks = _tasks.where((t) => t.list == p);
             return PoulRow(
               title: p,
-              subject: PoulSubjects.of(p),
+              subject: projectColor(p, _projectColors),
               leading: const Icon(Icons.folder_outlined),
               subtitle:
                   '${tasks.where((t) => t.done).length}/${tasks.length} terminées',
@@ -2207,7 +2217,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       key: ValueKey('task-${task.id}'),
       title: task.title,
       subtitle: taskSubtitle(task, DateTime.now(), showDay: showDay),
-      subject: PoulSubjects.of(task.list),
+      subject: projectColor(task.list, _projectColors),
       done: task.done,
       checkLabel: 'Terminer « ${task.title} »',
       onChecked: (v) => _change(completeTask(task, v)),
@@ -2322,14 +2332,28 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         PoulRow(
           title: name,
           subtitle: name == 'Terminées' ? null : countLabel(count),
-          subject: project ? PoulSubjects.of(name) : null,
+          subject: project ? projectColor(name, _projectColors) : null,
           leading: Icon(icon),
           onTap: () => _select(name),
           trailing: project
-              ? IconButton(
-                  tooltip: 'Supprimer ce projet',
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  onPressed: () => _deleteProject(name),
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Changer la couleur',
+                      icon: Icon(
+                        Icons.palette,
+                        size: 22,
+                        color: projectColor(name, _projectColors),
+                      ),
+                      onPressed: () => _chooseProjectColor(name),
+                    ),
+                    IconButton(
+                      tooltip: 'Supprimer ce projet',
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                      onPressed: () => _deleteProject(name),
+                    ),
+                  ],
                 )
               : const Icon(Icons.chevron_right),
         );

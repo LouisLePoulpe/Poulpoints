@@ -42,14 +42,19 @@ class CloudBaseline {
     required this.identity,
     required this.tasks,
     required this.projects,
+    this.projectColors = const {},
   });
   final String identity;
   final Map<String, CloudBaselineEntry> tasks;
   final Map<String, CloudBaselineEntry> projects;
+
+  /// The colours at the last exchange. Only a PoulApp account carries them.
+  final Map<String, int> projectColors;
   Map<String, Object> toJson() => {
     'identity': identity,
     'tasks': tasks.map((k, v) => MapEntry(k, v.toJson())),
     'projects': projects.map((k, v) => MapEntry(k, v.toJson())),
+    if (projectColors.isNotEmpty) 'projectColors': projectColors,
   };
   factory CloudBaseline.fromJson(Map<String, dynamic> data) {
     Map<String, CloudBaselineEntry> read(String key) =>
@@ -63,6 +68,9 @@ class CloudBaseline {
       identity: data['identity'] as String,
       tasks: read('tasks'),
       projects: read('projects'),
+      projectColors: Map<String, int>.from(
+        data['projectColors'] as Map? ?? const {},
+      ),
     );
   }
 }
@@ -373,6 +381,7 @@ class CloudSync {
       'tasks': localTasks.values.map((t) => t.toJson()).toList(),
       'projects': localProjects.toList(),
       'deleted': localDeleted,
+      'projectColors': local.projectColors,
     });
     for (final project in candidate.projects) {
       if (!localProjects.contains(project)) {
@@ -608,10 +617,21 @@ TaskSnapshot rebaseLocalEdits(
   projects.removeAll(
     started.projects.where((p) => !current.projects.contains(p)),
   );
+  final colors = {...synchronized.projectColors};
+  for (final project in current.projects) {
+    final color = current.projectColors[project];
+    if (color == started.projectColors[project]) continue;
+    if (color == null) {
+      colors.remove(project);
+    } else {
+      colors[project] = color;
+    }
+  }
   return TaskSnapshot.fromJson({
     'schemaVersion': 3,
     'tasks': merged.values.map((t) => t.toJson()).toList(),
     'projects': projects.toList(),
     'deleted': deleted,
+    'projectColors': colors,
   });
 }

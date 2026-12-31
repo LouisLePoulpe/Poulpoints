@@ -78,7 +78,9 @@ class IntegrationRuntime {
           checkpoint: await repo.readCloudCheckpoint(),
         );
         await repo.saveCloud(result.snapshot, result.baseline.toJson());
-        await bridge.publish(projectTasks(result.snapshot.tasks));
+        await bridge.publish(
+          projectTasks(result.snapshot.tasks, result.snapshot.projectColors),
+        );
         publishTasks(account, result.snapshot.tasks);
         if (account.personal.hasUnsent) await account.sendNow();
         return;
@@ -111,7 +113,9 @@ class IntegrationRuntime {
         baseline: baseline,
       );
       await repo.saveCloud(result.snapshot, result.baseline.toJson());
-      await bridge.publish(projectTasks(result.snapshot.tasks));
+      await bridge.publish(
+        projectTasks(result.snapshot.tasks, result.snapshot.projectColors),
+      );
     } finally {
       cloud?.dispose();
       _idle!.complete();
@@ -141,7 +145,9 @@ class IntegrationRuntime {
         );
         // Do not acknowledge until projection/alarms are also durable. A retry
         // reads the receipt and republishes without advancing a recurrence twice.
-        await bridge.publish(projectTasks(result.snapshot.tasks));
+        await bridge.publish(
+          projectTasks(result.snapshot.tasks, result.snapshot.projectColors),
+        );
         if (!result.accepted) {
           await bridge.reportWidgetError(
             'Tâche déjà modifiée. Le widget a été actualisé.',

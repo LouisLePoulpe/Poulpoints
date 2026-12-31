@@ -62,12 +62,31 @@ class Device {
   Future<void> projects(List<String> projects) =>
       _save(now.tasks, projects, now.deleted);
 
+  /// As in the app: null for « Automatique ».
+  Future<void> color(String project, int? color) => _save(
+    now.tasks,
+    now.projects,
+    now.deleted,
+    colors: {...now.projectColors, project: ?color}
+      ..removeWhere((name, _) => name == project && color == null),
+  );
+
   Future<void> _save(
     List<Task> tasks,
     List<String> projects,
-    Map<String, int> deleted,
-  ) {
-    now = TaskSnapshot(tasks: tasks, projects: projects, deleted: deleted);
+    Map<String, int> deleted, {
+    Map<String, int>? colors,
+  }) {
+    now = TaskSnapshot(
+      tasks: tasks,
+      projects: projects,
+      deleted: deleted,
+      projectColors: {
+        for (final MapEntry(:key, :value)
+            in (colors ?? now.projectColors).entries)
+          if (projects.contains(key)) key: value,
+      },
+    );
     return repository.save(now);
   }
 
@@ -261,6 +280,150 @@ void main() {
     await a.sync();
     expect(a.now.projects, containsAll(['Personnel', 'Jardin']));
     expect(a.titles, ['Tondre']);
+  });
+
+  group('the colour of a project', () {
+    const blue = 0xFF2F6BEA, green = 0xFF5B9A2B;
+
+    test('chosen here, seen there, changed there, automatic again', () async {
+      final (a, b) = await pair();
+      await a.color('Travail', blue);
+      await a.sync();
+      await b.sync();
+      expect(b.now.projectColors, {'Travail': blue});
+      await b.color('Travail', green);
+      await b.sync();
+      await a.sync();
+      expect(a.now.projectColors, {'Travail': green});
+      await a.color('Travail', null);
+      await a.sync();
+      await b.sync();
+      expect(b.now.projectColors, isEmpty);
+      final sent = server.tables['poul_fichiers']!.length;
+      await a.sync();
+      await b.sync();
+      expect(a.now.projectColors, isEmpty);
+      expect(server.tables['poul_fichiers']!.length, sent);
+    });
+
+    test('two projects coloured on two devices: both count', () async {
+      final (a, b) = await pair();
+      await a.sync();
+      await b.sync();
+      await a.color('Travail', blue);
+      await b.color('Personnel', green);
+      await a.sync();
+      await b.sync();
+      await a.sync();
+      expect(a.now.projectColors, {'Travail': blue, 'Personnel': green});
+      expect(b.now.projectColors, a.now.projectColors);
+    });
+
+    test('the same project on two devices: the last to arrive, '
+        'without asking', () async {
+      final (a, b) = await pair();
+      await a.sync();
+      await b.sync();
+      await a.color('Travail', blue);
+      await b.color('Travail', green);
+      await a.sync();
+      await b.sync((_) => fail('nobody is asked for a colour'));
+      await a.sync((_) => fail('nobody is asked for a colour'));
+      expect(a.now.projectColors, {'Travail': green});
+      expect(b.now.projectColors, a.now.projectColors);
+    });
+
+    test('a device that joins keeps the colours of the account', () async {
+      final (a, b) = await pair();
+      await a.color('Travail', blue);
+      await a.sync();
+      await b.color('Travail', green);
+      await b.color('Personnel', green);
+      await b.sync();
+      expect(b.now.projectColors, {'Travail': blue, 'Personnel': green});
+    });
+
+    test('goes away with the project, and does not come back', () async {
+      final (a, b) = await pair();
+      await a.color('Travail', blue);
+      await a.sync();
+      await b.sync();
+      await a.projects(['Personnel']);
+      await a.sync();
+      await b.sync();
+      expect(b.now.projects, ['Personnel']);
+      expect(b.now.projectColors, isEmpty);
+      await b.projects(['Personnel', 'Travail']);
+      await b.sync();
+      await a.sync();
+      expect(a.now.projects, contains('Travail'));
+      expect(a.now.projectColors, isEmpty);
+    });
+
+    test('version 0.10 on another device neither sees nor loses it', () async {
+      final (a, b) = await pair();
+      await a.color('Travail', blue);
+      await a.sync();
+      // What 0.10 does: the same exchange, without anything about colours.
+      Future<void> old() async {
+        await b.account.exchangeOwn(PoulCloud.app);
+        final result = await CloudSync.synchronize(
+          cloud: PoulCloud(b.account),
+          local: TaskSnapshot(
+            tasks: b.now.tasks,
+            projects: b.now.projects,
+            deleted: b.now.deleted,
+          ),
+          baseline: switch (await b.repository.readCloudCheckpoint()) {
+            final json? => CloudBaseline.fromJson(
+              {...json}..remove('projectColors'),
+            ),
+            null => null,
+          },
+          merge: PoulCloud.merge,
+        );
+        await b.account.exchangeOwn(PoulCloud.app);
+        await b.repository.saveCloud(
+          b.now = result.snapshot,
+          result.baseline.toJson()..remove('projectColors'),
+        );
+      }
+
+      await old();
+      await b.put(full('1', 'Changer le pneu'));
+      await old();
+      await a.sync();
+      expect(a.titles, ['Changer le pneu']);
+      expect(a.now.projectColors, {'Travail': blue});
+      // Then that device is updated, and the first one chooses again.
+      await a.color('Maison', green);
+      await a.sync();
+      await b.sync();
+      expect(b.now.projectColors, {'Travail': blue, 'Maison': green});
+    });
+
+    test('changed during an exchange: the change stays', () {
+      TaskSnapshot with_(Map<String, int> colors) => TaskSnapshot(
+        tasks: [],
+        projects: ['Personnel', 'Travail'],
+        deleted: {},
+        projectColors: colors,
+      );
+      final next = rebaseLocalEdits(
+        with_({'Travail': blue}),
+        with_({'Personnel': green}),
+        with_({'Travail': blue}),
+      );
+      expect(next.projectColors, {'Personnel': green});
+      expect(
+        rebaseLocalEdits(
+          with_({}),
+          with_({}),
+          with_({'Travail': blue}),
+        ).projectColors,
+        {'Travail': blue},
+      );
+    });
   });
 
   test('server away, then nothing is sent twice', () async {

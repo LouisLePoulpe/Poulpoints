@@ -51,6 +51,7 @@ void main() {
         TaskSnapshot(
           projects: ['Personnel', 'Travail', 'Maison', 'Santé'],
           deleted: {},
+          projectColors: const {'Maison': 0xFFE0A800},
           tasks: [
             Task(
               id: '1',
@@ -110,6 +111,17 @@ void main() {
         await tester.tap(find.text(tab).last);
         await tester.pumpAndSettle();
         await capture(tester, '$folder/${tab.replaceAll(' ', '-')}');
+        if (tab != 'Projets') continue;
+        await tester.tap(find.byTooltip('Changer la couleur').first);
+        await tester.pumpAndSettle();
+        await capture(tester, '$folder/Couleur');
+        await tester.tap(find.text('Annuler'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Nouveau projet'));
+        await tester.pumpAndSettle();
+        await capture(tester, '$folder/Nouveau-projet');
+        await tester.tap(find.text('Annuler'));
+        await tester.pumpAndSettle();
       }
       await tester.tap(find.text('Aujourd’hui').last);
       await tester.pumpAndSettle();

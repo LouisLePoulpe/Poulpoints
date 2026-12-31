@@ -104,15 +104,57 @@ class PoulCloud implements TaskCloud {
     required TaskSnapshot local,
     required Map<String, dynamic>? checkpoint,
     Future<CloudDecision> Function(CloudConflict)? resolve,
-  }) => _exchange(
-    () => CloudSync.synchronize(
-      cloud: this,
-      local: local,
-      baseline: baseline(checkpoint),
-      resolve: resolve,
-      merge: merge,
-    ),
-  );
+  }) => _exchange(() async {
+    final last = baseline(checkpoint);
+    return _withColors(
+      await CloudSync.synchronize(
+        cloud: this,
+        local: local,
+        baseline: last,
+        resolve: resolve,
+        merge: merge,
+      ),
+      last?.projectColors,
+    );
+  });
+
+  /// The colours of the projects, once these are the same on both sides: what
+  /// was chosen here since [last] goes out, the rest comes in. Nobody is asked
+  /// anything for a colour. A device that joins, without [last], keeps those
+  /// of the account.
+  CloudSyncResult _withColors(CloudSyncResult result, Map<String, int>? last) {
+    final colors = <String, int>{};
+    for (final project in result.snapshot.projects) {
+      final here = result.snapshot.projectColors[project];
+      final stored = _space.get('project', project)?['color'];
+      final there = stored is int ? stored : null;
+      final chosenHere = last == null
+          ? here != null && there == null
+          : here != last[project];
+      final color = chosenHere ? here : there;
+      if (color != null) colors[project] = color;
+      if (color != there) {
+        account.editOwn(
+          app,
+          (own) => own.put('project', project, {'color': color}),
+        );
+      }
+    }
+    return CloudSyncResult(
+      TaskSnapshot(
+        tasks: result.snapshot.tasks,
+        projects: result.snapshot.projects,
+        deleted: result.snapshot.deleted,
+        projectColors: colors,
+      ),
+      CloudBaseline(
+        identity: result.baseline.identity,
+        tasks: result.baseline.tasks,
+        projects: result.baseline.projects,
+        projectColors: colors,
+      ),
+    );
+  }
 
   Future<T> _exchange<T>(Future<T> Function() merge) async {
     await account.exchangeOwn(app);

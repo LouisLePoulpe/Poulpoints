@@ -1,6 +1,7 @@
 import 'package:poul_commun/poul_commun.dart';
 
 import '../models.dart';
+import '../project_colors.dart';
 import '../wall_time.dart';
 
 /// Tasks handed to the widgets and the native reminders.
@@ -9,7 +10,10 @@ import '../wall_time.dart';
 /// (`due`, `remindAt(s)`) are computed in the device's current zone for older
 /// readers (KDE companion); Android recomputes them from the `*Local` fields
 /// whenever the zone changes, so reminders and widgets follow the traveller.
-Map<String, dynamic> projectTasks(List<Task> tasks) {
+Map<String, dynamic> projectTasks(
+  List<Task> tasks, [
+  Map<String, int> projectColors = const {},
+]) {
   final active = tasks.where((t) => !t.done).toList()
     ..sort((a, b) {
       final priority = (b.priority ? 1 : 0).compareTo(a.priority ? 1 : 0);
@@ -21,6 +25,7 @@ Map<String, dynamic> projectTasks(List<Task> tasks) {
       return due != 0 ? due : a.id.compareTo(b.id);
     });
   Map<String, dynamic> project(Task t) {
+    final color = projectColor(t.list, projectColors);
     final due = t.dueDate;
     final reminders = <DateTime>{
       if (due != null)
@@ -35,8 +40,8 @@ Map<String, dynamic> projectTasks(List<Task> tasks) {
       'id': t.id,
       'title': t.title,
       'list': t.list,
-      'color': PoulColors.light.tint(PoulSubjects.of(t.list)).toARGB32(),
-      'colorNight': PoulColors.dark.tint(PoulSubjects.of(t.list)).toARGB32(),
+      'color': PoulColors.light.tint(color).toARGB32(),
+      'colorNight': PoulColors.dark.tint(color).toARGB32(),
       'revision': t.updatedAt.toString(),
       'due': due == null ? null : wallToEpochMs(due),
       'dueLocal': due == null ? null : wallToIso(due),
