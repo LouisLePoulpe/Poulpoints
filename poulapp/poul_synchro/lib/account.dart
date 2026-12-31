@@ -282,6 +282,19 @@ class PoulAccount {
       ..write('personal', null);
   }
 
+  /// Whether [secret] is the password of this account, or its rescue key.
+  /// Works without the network.
+  Future<bool> isMine(String secret) async {
+    final mine = _key, email = _email;
+    if (mine == null || email == null) return false;
+    try {
+      if (AccountKey.fromRescue(secret).rescue == mine.rescue) return true;
+    } on FormatException {
+      // Not a rescue key.
+    }
+    return (await derive(email, secret)).rescue == mine.rescue;
+  }
+
   // ---- Signing in
 
   Future<void> create({
@@ -427,6 +440,12 @@ class PoulAccount {
         await prepare(erasing: true);
       }
       await stop();
+      if (personal.get('space', 'fichiers') != null) {
+        final files = EurobaseFiles(api);
+        for (final name in (await files.list()).keys) {
+          await files.delete(name);
+        }
+      }
       for (final space in [
         for (final id in personal.all('space').keys)
           if (id.startsWith('appli-')) ownSpace(id.substring(6)).id,
@@ -543,18 +562,34 @@ class PoulAccount {
     if (_reached.contains(app)) sendSoon(replica);
   }
 
+  /// Makes sure that the space of an [app] is there. For [exchangeOwn], and
+  /// for an app that writes in it by itself.
+  Future<SpaceKey> reachOwn(String app) async {
+    final space = ownSpace(app);
+    if (_reached.contains(app)) return space;
+    final spaces = EurobaseSpaces(api);
+    if (!await spaces.isMember(space.id)) await spaces.create(space);
+    if (personal.get('space', 'appli-$app') == null) {
+      edit((p) => p.put('space', 'appli-$app', {'own': true}));
+    }
+    _reached.add(app);
+    return space;
+  }
+
+  /// The photos and documents of this person. The mark tells any app that
+  /// erases the account that there are some.
+  EurobaseFiles get files {
+    if (personal.get('space', 'fichiers') == null) {
+      edit((p) => p.put('space', 'fichiers', {'own': true}));
+    }
+    return EurobaseFiles(api);
+  }
+
   /// Exchanges with the server now, then stays up to date. Throws when it
   /// cannot be reached or when something is missing.
   Future<SyncReport> exchangeOwn(String app) async {
     final replica = own(app), space = replica.space;
-    if (!_reached.contains(app)) {
-      final spaces = EurobaseSpaces(api);
-      if (!await spaces.isMember(space.id)) await spaces.create(space);
-      if (personal.get('space', 'appli-$app') == null) {
-        edit((p) => p.put('space', 'appli-$app', {'own': true}));
-      }
-      _reached.add(app);
-    }
+    await reachOwn(app);
     final sending = replica.hasUnsent;
     final report = await replica.sync(EurobaseStore(api, space.id));
     if (!report.complete) throw const AccountException(AccountProblem.notReady);

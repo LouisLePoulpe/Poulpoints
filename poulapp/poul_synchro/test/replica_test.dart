@@ -380,9 +380,9 @@ void main() {
             expected += by;
           case 6:
             // The app is killed and starts again.
-            devices[i] = Replica.fromJson(
+            devices[i] = Replica.decode(
               famille,
-              d.toJson(),
+              d.encode(),
               now: clock.call,
               compactAfter: d.compactAfter,
             );

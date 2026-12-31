@@ -34,6 +34,12 @@ class FakeEurobase {
   final broken = <String>{};
   int tokenSeconds = 3600, tooMany = 0, signups = 0;
   bool down = false, signupsOff = false;
+
+  /// The storage: whose each file is, and its content.
+  final files = <String, (String user, List<int> bytes)>{};
+
+  /// As when the project has no room left.
+  int storage = 512 << 20;
   int _count = 0;
 
   Uri get url => Uri.parse('http://127.0.0.1:${_server.port}');
@@ -133,6 +139,7 @@ class FakeEurobase {
     }
     if (q.headers.value('apikey') != key) return say(401, {'error': 'apikey'});
     final raw = await q.expand((b) => b).toList();
+    if (path[1] == 'storage') return _storage(q, raw, say);
     if (raw.length > 1 << 20) return say(413, {'error': 'too large'});
     final body = raw.isEmpty
         ? <String, dynamic>{}
@@ -261,6 +268,77 @@ class FakeEurobase {
         return say(204);
     }
     return say(405);
+  }
+
+  /// As in the public client: a form with « file » and « key »; everybody only
+  /// sees their own files.
+  Future<void> _storage(
+    HttpRequest q,
+    List<int> raw,
+    Future<void> Function(int, [Object?]) say,
+  ) async {
+    if (tooMany > 0) {
+      tooMany--;
+      return say(429, {'error': 'rate limit'});
+    }
+    final me = _user(
+      q.headers.value('authorization')?.replaceFirst('Bearer ', ''),
+    );
+    if (me == null) return say(401, {'error': 'token expired'});
+    final path = q.uri.pathSegments;
+    if (q.method == 'POST' && path.last == 'upload') {
+      final parts = _form(q.headers.contentType!.parameters['boundary']!, raw);
+      final key = utf8.decode(parts['key']!), bytes = parts['file']!;
+      if (bytes.length > 10 * 1000 * 1000) return say(413, {'error': 'large'});
+      final used = files.values.fold<int>(0, (a, f) => a + f.$2.length);
+      if (used + bytes.length > storage) return say(507, {'error': 'full'});
+      if (files[key] case (final owner, _) when owner != me) {
+        return say(403, {'error': 'not yours'});
+      }
+      files[key] = (me, bytes);
+      return say(201, {'key': key, 'size': bytes.length});
+    }
+    if (q.method == 'GET' && path.length == 2) {
+      final p = q.uri.queryParameters;
+      final mine = [
+        for (final e in files.entries)
+          if (e.value.$1 == me && e.key.startsWith(p['prefix'] ?? '')) e.key,
+      ]..sort();
+      final from = int.parse(p['cursor'] ?? '0');
+      final limit = int.parse(p['limit'] ?? '100').clamp(1, listed);
+      final page = mine.skip(from).take(limit).toList();
+      final more = from + page.length < mine.length;
+      return say(200, {
+        'objects': [
+          for (final k in page) {'key': k, 'size': files[k]!.$2.length},
+        ],
+        'has_more': more,
+        'next_cursor': more ? '${from + page.length}' : null,
+      });
+    }
+    final key = path[2], file = files[key];
+    if (file == null || file.$1 != me) return say(404, {'error': 'not found'});
+    if (q.method == 'DELETE') {
+      files.remove(key);
+      return say(200, {});
+    }
+    q.response.add(file.$2);
+    await q.response.close();
+  }
+
+  /// How many files a page of the list holds at most.
+  int listed = 1000;
+
+  static Map<String, List<int>> _form(String boundary, List<int> raw) {
+    // Latin-1 keeps one character per byte.
+    final text = latin1.decode(raw), out = <String, List<int>>{};
+    for (final part in text.split('--$boundary')) {
+      final cut = part.indexOf('\r\n\r\n');
+      final name = RegExp('name="([^"]*)"').firstMatch(part)?[1];
+      if (cut < 0 || name == null) continue;
+      out[name] = latin1.encode(part.substring(cut + 4, part.length - 2));
+    }
+    return out;
   }
 
   // Only the owner of the row hears about it.

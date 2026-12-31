@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
 
+import 'gcm.dart';
 import 'pbkdf2.dart';
 
 final _random = Random.secure();
@@ -29,6 +30,12 @@ Uint8List _gcm(
   String aad,
   Uint8List x,
 ) {
+  if (x.length > 4096) {
+    final fast = FastGcm(key), head = utf8.encode(aad);
+    return seal
+        ? fast.seal(nonce, head, x)
+        : fast.open(nonce, head, x) ?? (throw Unreadable(aad));
+  }
   final c = GCMBlockCipher(AESEngine())
     ..init(
       seal,
@@ -41,12 +48,11 @@ const _magic = [0x50, 0x4f, 0x55, 0x4c, 0x01]; // POUL, format 1
 
 /// AES-256-GCM. [aad] ties the content to its place: it cannot be renamed.
 Uint8List seal(Uint8List key, String aad, Uint8List clear) {
-  final nonce = randomBytes(12);
-  return Uint8List.fromList([
-    ..._magic,
-    ...nonce,
-    ..._gcm(true, key, nonce, aad, clear),
-  ]);
+  final nonce = randomBytes(12), box = _gcm(true, key, nonce, aad, clear);
+  return Uint8List(17 + box.length)
+    ..setAll(0, _magic)
+    ..setAll(5, nonce)
+    ..setAll(17, box);
 }
 
 Uint8List open(Uint8List key, String aad, Uint8List sealed) {

@@ -97,6 +97,64 @@ void main() {
     expect(await s.list(), isEmpty);
   });
 
+  test('many things in one space, read one at a time', () async {
+    final all = EurobaseStore(louis, family.id);
+    for (final tag in ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']) {
+      for (var i = 1; i <= 70; i++) {
+        await all.create(
+          '${tag}00000001-${'$i'.padLeft(8, '0')}.poul',
+          Uint8List.fromList([i]),
+        );
+      }
+    }
+    final one = EurobaseStore(louis, family.id, prefix: 'bbbbbbbb');
+    final names = await one.list();
+    expect(names, hasLength(70));
+    expect(names.every((n) => n.startsWith('bbbbbbbb')), isTrue);
+    expect(await one.read(names.last), [70]);
+    expect(
+      await EurobaseStore(louis, family.id, prefix: 'bbbbbbbc').list(),
+      isEmpty,
+    );
+    expect(await all.list(), hasLength(210));
+  });
+
+  test('photos: given back to their owner only, all listed', () async {
+    final mine = EurobaseFiles(louis), hers = EurobaseFiles(marie);
+    final photo = Uint8List.fromList([
+      for (var i = 0; i < 70000; i++) (i * 7) & 255,
+    ]);
+    server.listed = 3;
+    for (var i = 0; i < 8; i++) {
+      await mine.write('picto-$i.1', photo);
+    }
+    await hers.write('picto-0.1', Uint8List(4));
+    expect(await mine.read('picto-3.1'), photo);
+    expect(await mine.read('picto-9.1'), isNull);
+    expect(await mine.list('picto-'), hasLength(8));
+    expect((await mine.list())['picto-0.1'], 70000);
+    expect(await hers.list(), {'picto-0.1': 4});
+    // Not by knowing the name either.
+    server.files['poul-${marie.userId}-secret'] = (louis.userId, [1]);
+    expect(await hers.read('secret'), isNull);
+    await mine.delete('picto-3.1');
+    await mine.delete('picto-3.1');
+    expect(await mine.list(), hasLength(7));
+    server.expireTokens();
+    expect(await mine.read('picto-4.1'), photo);
+    server.tooMany = 2;
+    expect(await mine.read('picto-4.1'), photo);
+    server.storage = 0;
+    await expectLater(
+      mine.write('picto-x.1', photo),
+      throwsA(isA<EurobaseError>()),
+    );
+    await expectLater(
+      mine.write('picto-y.1', Uint8List(EurobaseFiles.largest + 1)),
+      throwsA(isA<EurobaseError>()),
+    );
+  });
+
   test('a big file travels in parts and shows up only once complete', () async {
     final s = EurobaseStore(louis, family.id);
     final data = Uint8List.fromList([

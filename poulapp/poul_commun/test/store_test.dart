@@ -241,7 +241,9 @@ void main() {
         expect(find.text('Mettre à jour'), findsOneWidget);
         expect(find.textContaining('Installer'), findsOneWidget, reason: 'PoulPause');
         expect(find.text('Installer · 0,4 Mo'), findsOneWidget);
-        expect(find.text('Bientôt'), findsOneWidget);
+        // PoulPitance, PoulPécule and PoulPicto: no file for this phone.
+        expect(find.text('Pas installée'), findsNWidgets(3));
+        expect(find.text('Bientôt'), findsNothing);
         await capture(tester, 'famille-installer-${brightness.name}');
 
         // Downloading, then Android asks.
@@ -304,7 +306,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Mettre à jour PoulPlan'), findsOneWidget);
       expect(
-        find.bySemanticsLabel(RegExp('PoulPicto, Mes notes\nBientôt')),
+        find.bySemanticsLabel(RegExp('PoulPicto, Pas installée')),
         findsOneWidget,
       );
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));

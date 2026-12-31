@@ -158,6 +158,17 @@ void main() {
       await until(() => b.personal.get('link', 'x')?['title'] == 'Dentiste');
     });
 
+    test('whose account it is, without the network', () async {
+      final a = device();
+      await a.create(email: 'a@b.fr', password: 'le bon', name: 'A');
+      expect(await a.isMine('le bon'), isTrue);
+      expect(await a.isMine('un autre'), isFalse);
+      expect(await a.isMine(a.rescueKey.toLowerCase()), isTrue);
+      expect(await a.isMine(''), isFalse);
+      await a.signOut();
+      expect(await a.isMine('le bon'), isFalse);
+    });
+
     test('a wrong password opens nothing and leaves nothing', () async {
       await louis();
       final store = MemoryAccountStore();
@@ -317,6 +328,19 @@ void main() {
       for (final t in server.tables.entries) {
         expect(t.value, isEmpty, reason: t.key);
       }
+    });
+
+    test('erased with its photos', () async {
+      final phone = device();
+      await phone.create(email: 'l@x.fr', password: 'secret 1', name: 'L');
+      await phone.files.write('picto-1.1', Uint8List(9));
+      await phone.reachOwn('picto-notes');
+      final space = phone.ownSpace('picto-notes').id;
+      expect(server.tables['poul_espaces'], contains(space));
+      expect(server.files, hasLength(1));
+      await phone.erase();
+      expect(server.files, isEmpty);
+      expect(server.tables['poul_espaces'], isNot(contains(space)));
     });
 
     test('erased, then back with the same address: an empty account', () async {

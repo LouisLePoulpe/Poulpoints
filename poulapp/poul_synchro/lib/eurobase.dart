@@ -89,7 +89,10 @@ class Eurobase {
   DateTime _lastUse = DateTime.now();
   int _busy = 0;
 
-  Future<http.Response> _exchange(http.Request r) async {
+  Future<http.Response> _exchange(
+    http.BaseRequest r, {
+    Duration limit = const Duration(seconds: 30),
+  }) async {
     if (_busy == 0 && DateTime.now().difference(_lastUse).abs() > idle) {
       _http?.close();
       _http = null;
@@ -98,7 +101,7 @@ class Eurobase {
     try {
       return await http.Response.fromStream(
         await (_http ??= _newClient()).send(r),
-      ).timeout(const Duration(seconds: 30));
+      ).timeout(limit);
     } finally {
       _busy--;
       _lastUse = DateTime.now();
@@ -245,6 +248,50 @@ class Eurobase {
     }
   }
 
+  /// Same as [_db], with bytes: the storage of files.
+  Future<Uint8List> _files(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    (String key, Uint8List bytes)? upload,
+  }) async {
+    Future<Uint8List> go(String token) async {
+      for (var attempt = 0; ; attempt++) {
+        final to = url.replace(path: path, queryParameters: query);
+        final http.BaseRequest r = upload == null
+            ? http.Request(method, to)
+            : (http.MultipartRequest(method, to)
+                ..fields['key'] = upload.$1
+                ..files.add(
+                  http.MultipartFile.fromBytes(
+                    'file',
+                    upload.$2,
+                    filename: upload.$1,
+                  ),
+                ));
+        r.headers['apikey'] = publicKey;
+        r.headers['authorization'] = 'Bearer $token';
+        r.followRedirects = false;
+        final a = await _exchange(r, limit: const Duration(minutes: 3));
+        if (a.statusCode ~/ 100 == 2) return a.bodyBytes;
+        if (a.statusCode == 429 && attempt < 4) {
+          await Future<void>.delayed(Duration(milliseconds: 400 << attempt));
+          continue;
+        }
+        throw EurobaseError(a.statusCode, a.reasonPhrase ?? 'HTTP error');
+      }
+    }
+
+    final token = await freshToken();
+    try {
+      return await go(token);
+    } on EurobaseError catch (e) {
+      if (e.status != 401) rethrow;
+      if (session?.access == token) await _refresh();
+      return go(await freshToken());
+    }
+  }
+
   Future<List<Map<String, dynamic>>> rows(
     String table,
     Map<String, String> query,
@@ -371,9 +418,18 @@ class EurobaseSpaces {
 
 /// The sealed files of one space.
 class EurobaseStore implements BlobStore {
-  EurobaseStore(this.api, this.space, {this.partSize = 700000});
+  EurobaseStore(
+    this.api,
+    this.space, {
+    this.partSize = 700000,
+    this.prefix = '',
+  });
   final Eurobase api;
   final String space;
+
+  /// Only the files whose name begins this way: for an app that keeps many
+  /// things in one space and reads them one at a time.
+  final String prefix;
 
   /// A request may weigh 1 MB at most: bigger files travel in parts.
   final int partSize;
@@ -388,19 +444,23 @@ class EurobaseStore implements BlobStore {
   Future<List<String>> list() async {
     _ahead.clear();
     final names = <String>[];
-    var after = '';
+    final size = prefix.isEmpty ? 1000 : 60;
+    var after = prefix.isEmpty ? '' : '${space}_$prefix';
     while (true) {
       final page = await api.rows(_table, {
         'select': 'id,nom,partie',
         'espace_id': 'eq.$space',
         'order': 'id.asc',
-        'limit': '1000',
+        'limit': '$size',
         if (after != '') 'id': 'gt.$after',
       });
       for (final r in page) {
-        if (r['partie'] == '001') names.add(r['nom'] as String);
+        final name = r['nom'] as String;
+        // In order: what follows belongs to others.
+        if (!name.startsWith(prefix)) return names;
+        if (r['partie'] == '001') names.add(name);
       }
-      if (page.length < 1000) return names;
+      if (page.length < size) return names;
       after = page.last['id'] as String;
     }
   }
@@ -496,6 +556,82 @@ class EurobaseStore implements BlobStore {
         if (!e.missing) rethrow;
       }
     }
+  }
+}
+
+/// The large files of one person: photos and documents, sealed by the app
+/// before they come here. The server gives them back to that person only.
+class EurobaseFiles {
+  EurobaseFiles(this.api);
+  final Eurobase api;
+
+  /// What the server takes at once.
+  static const largest = 10 * 1000 * 1000;
+
+  String get _mine => 'poul-${api.userId}-';
+  String _path(String name) =>
+      '/v1/storage/${Uri.encodeComponent('$_mine$name')}';
+
+  /// Replaces the one of the same name.
+  Future<void> write(String name, Uint8List bytes) async {
+    if (bytes.length > largest) throw EurobaseError(413, 'file too big');
+    await api._files(
+      'POST',
+      '/v1/storage/upload',
+      upload: ('$_mine$name', bytes),
+    );
+  }
+
+  /// Null when it is not there.
+  Future<Uint8List?> read(String name) async {
+    try {
+      return await api._files('GET', _path(name));
+    } on EurobaseError catch (e) {
+      if (e.missing) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> delete(String name) async {
+    try {
+      await api._files('DELETE', _path(name));
+    } on EurobaseError catch (e) {
+      if (!e.missing) rethrow;
+    }
+  }
+
+  /// Names and sizes.
+  Future<Map<String, int>> list([String prefix = '']) async {
+    final all = <String, int>{};
+    String? cursor;
+    do {
+      final page =
+          jsonDecode(
+                utf8.decode(
+                  await api._files(
+                    'GET',
+                    '/v1/storage',
+                    query: {
+                      'prefix': '$_mine$prefix',
+                      'limit': '1000',
+                      'cursor': ?cursor,
+                    },
+                  ),
+                ),
+              )
+              as Map;
+      for (final o in page['objects'] as List? ?? const []) {
+        final key = (o as Map)['key'] as String;
+        if (key.startsWith(_mine)) {
+          all[key.substring(_mine.length)] = (o['size'] as num?)?.toInt() ?? 0;
+        }
+      }
+      final next = page['has_more'] == true ? page['next_cursor'] : null;
+      cursor = next is String && next.isNotEmpty && next != cursor
+          ? next
+          : null;
+    } while (cursor != null);
+    return all;
   }
 }
 

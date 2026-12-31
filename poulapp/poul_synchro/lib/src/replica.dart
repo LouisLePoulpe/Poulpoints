@@ -75,7 +75,8 @@ class Replica {
     int Function()? now,
     this.save,
     this.compactAfter = 24,
-  }) : device = device ?? randomId(),
+    this.newDevice = randomId,
+  }) : device = device ?? newDevice(),
        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final SpaceKey space;
@@ -85,8 +86,25 @@ class Replica {
   /// Called with [toJson] before anything is sent, and after a sync.
   Future<void> Function(Map<String, dynamic> state)? save;
 
+  /// Called instead of [save] when it is set: the app takes [encode] itself.
+  Future<void> Function()? keep;
+  Future<void> _save() async =>
+      keep != null ? await keep!() : await save?.call(toJson());
+
   /// Number of own files above which they are merged into one.
   final int compactAfter;
+
+  /// 16 hexadecimal characters. An app that keeps many replicas in one space
+  /// gives each of them names of its own, see [EurobaseStore.prefix].
+  final String Function() newDevice;
+
+  /// The number of the last file read from each other device.
+  Map<String, int> get heads => {
+    for (final h in _heads.entries) h.key: h.value.$1,
+  };
+
+  /// The number of the last file this device sent.
+  int get lastSent => _next - 1;
 
   final Map<String, Map<String, _Record>> _records = {};
   final Map<String, Op> _outbox = {};
@@ -354,7 +372,7 @@ class Replica {
     } catch (_) {
       report.unreachable++;
     }
-    await save?.call(toJson());
+    await _save();
     return report;
   }
 
@@ -390,7 +408,7 @@ class Replica {
       final seq = p['seq'] as int;
       final name = _fileName(device, seq);
       // Saved first: after a crash the same number carries the same content.
-      await save?.call(toJson());
+      await _save();
       final body = {
         for (final k in ['base', 'seen', 'ops']) k: p[k],
       };
@@ -431,7 +449,7 @@ class Replica {
   void _renewIdentity(SyncReport report) {
     report.renewedIdentity = true;
     final former = device;
-    device = randomId();
+    device = newDevice();
     final unsent = <String, Op>{};
     final waiting = [
       ...?(_pending?['unsent'] as List?)?.map(
@@ -524,15 +542,37 @@ class Replica {
     int Function()? now,
     Future<void> Function(Map<String, dynamic>)? save,
     int compactAfter = 24,
+    String Function() newDevice = randomId,
   }) {
     // A deep copy: the caller may keep the saved state.
-    final j = jsonDecode(jsonEncode(state)) as Map<String, dynamic>;
+    return Replica.decode(
+      space,
+      jsonEncode(state),
+      now: now,
+      save: save,
+      compactAfter: compactAfter,
+      newDevice: newDevice,
+    );
+  }
+
+  /// From what [encode] gave, read only once: a third of the time of
+  /// [Replica.fromJson].
+  factory Replica.decode(
+    SpaceKey space,
+    String text, {
+    int Function()? now,
+    Future<void> Function(Map<String, dynamic>)? save,
+    int compactAfter = 24,
+    String Function() newDevice = randomId,
+  }) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
     final r = Replica(
       space,
       device: j['device'] as String,
       now: now,
       save: save,
       compactAfter: compactAfter,
+      newDevice: newDevice,
     );
     for (final op in j['ops'] as List) {
       r._apply((op as Map).cast<String, dynamic>());

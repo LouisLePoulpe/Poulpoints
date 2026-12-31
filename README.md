@@ -12,6 +12,10 @@ Tâches et sous-tâches, catégories, priorités, échéances datées et horaire
 
 La suppression d’une catégorie transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
 
+## Version 0.12.1
+
+PoulPicto, l’appli de notes, s’installe depuis « La famille Poulp ». Rien d’autre ne change pour les tâches. Application Android : versionCode 35.
+
 ## Version 0.12.0
 
 Les projets s’appellent maintenant des catégories et, avec un compte PoulApp, ce sont les mêmes que dans PoulPlan 1.8.0 : créer, renommer, colorer ou supprimer une catégorie dans une appli le fait dans l’autre, sur tous les appareils. À la première rencontre, deux catégories du même nom n’en font qu’une (majuscules et espaces ne comptent pas) ; une couleur choisie l’emporte sur une couleur d’origine. Ensuite, le dernier changement synchronisé reste, sans rien demander. Une catégorie supprimée dans PoulPlan laisse ses tâches : elles passent dans « Personnel », ou à défaut dans la première. Une catégorie peut se renommer (bouton palette) ; les widgets réglés sur elle suivent. « Automatique » disparaît : la couleur tirée du nom est déjà cochée parmi les autres. Sans compte, tout reste sur l’appareil. Un appareil encore en 0.11.0 continue de fonctionner et ses changements arrivent dans PoulPlan par les autres. Application Android : versionCode 34.

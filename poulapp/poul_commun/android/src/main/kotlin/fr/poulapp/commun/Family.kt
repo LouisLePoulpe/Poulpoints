@@ -8,7 +8,7 @@ import android.os.Build
 object Family {
     private val packages = listOf(
         "org.poulapp.poulplan", "org.poulapp.poulpoints", "fr.poulpitance.app",
-        "fr.louislepoulpe.mescomptes", "fr.louis.focus",
+        "fr.louislepoulpe.mescomptes", "fr.louis.focus", "org.poulapp.poulpicto",
     )
 
     /** Separate copies used for trials: they go together. */

@@ -8,6 +8,8 @@
         <package android:name="org.poulapp.poulplan.essai" />
         <package android:name="org.poulapp.poulpoints" />
         <package android:name="org.poulapp.poulpoints.essai" />
+        <package android:name="org.poulapp.poulpicto" />
+        <package android:name="org.poulapp.poulpicto.essai" />
         <package android:name="fr.poulpitance.app" />
         <package android:name="fr.poulpitance.app.essai" />
         <package android:name="fr.poulpitance.app.dev" />
