@@ -1,0 +1,3 @@
+Nouvel habillage PoulApp : quatre onglets (Aujourd’hui, À venir, Projets, Bilan), couleurs par projet, nouvelle icône et nouveau widget.
+Compte PoulApp facultatif, chiffré sur l’appareil avant l’envoi.
+Une tâche sans heure n’est plus « en retard » le jour même.

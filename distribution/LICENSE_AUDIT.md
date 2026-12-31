@@ -9,3 +9,5 @@ Les notices embarquées trouvées dans les JAR/AAR sont conservées dans THIRD_P
 Les bibliothèques système Linux (GTK, GLib, etc.) sont fournies par la distribution ; le paquet n’embarque pas Distrobox ni Fedora.
 
 L’inventaire Dart a été actualisé pour la 0.8.0 (file_selector et url_launcher inclus). L’inventaire Maven décrit la 0.7.1 et devra être réactualisé pour le dossier F-Droid ; les notices Flutter de la 0.8.0 sont embarquées dans les binaires.
+
+Ajouts de la 0.9 : code commun PoulApp (`poulapp/`, MIT), `qr` 4.0.1 (BSD-3-Clause), polices Fredoka et Nunito (SIL Open Font License 1.1, textes dans `poulapp/poul_commun/fonts/`). L’inventaire détaillé reste à refaire pour le dossier F-Droid.

@@ -1,0 +1,3 @@
+New PoulApp look: four tabs (Today, Upcoming, Projects, Summary), project colours, new icon and new widget.
+Optional PoulApp account, encrypted on the device before anything is sent.
+A task without a time is no longer late on its own day.
