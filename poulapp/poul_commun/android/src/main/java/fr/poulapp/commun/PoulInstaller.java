@@ -60,13 +60,16 @@ final class PoulInstaller {
     /** Asking again while Android waits for an answer starts over. */
     static void install(Activity activity, String url, String name, String sha256, long size, Follow follow) {
         int request = ++latest;
+        Context context = activity.getApplicationContext();
+        File folder = new File(context.getCacheDir(), "poulapp"), file = new File(folder, name + "-" + request + ".apk");
         Follow current = new Follow() {
             @Override public void progress(double done) { MAIN.post(() -> { if (request == latest) follow.progress(done); }); }
-            @Override public void end(String problem) { MAIN.post(() -> { if (request == latest) { latest++; follow.end(problem); } }); }
+            @Override public void end(String problem) {
+                file.delete();
+                MAIN.post(() -> { if (request == latest) { latest++; follow.end(problem); } });
+            }
         };
         new Thread(() -> {
-            Context context = activity.getApplicationContext();
-            File folder = new File(context.getCacheDir(), "poulapp"), file = new File(folder, name + "-" + request + ".apk");
             try {
                 if (!from(context, url)) throw new Refusal("damaged");
                 folder.mkdirs();
@@ -84,10 +87,13 @@ final class PoulInstaller {
                 current.end(e.getMessage());
             } catch (Exception e) {
                 current.end("failed");
-            } finally {
-                file.delete();
             }
         }).start();
+    }
+
+    /** Whether the person lets this app install others. Android asks for it the first time. */
+    private static boolean allowed(Context context) {
+        return Build.VERSION.SDK_INT < 26 || context.getPackageManager().canRequestPackageInstalls();
     }
 
     private static final class Refusal extends Exception {
@@ -142,6 +148,7 @@ final class PoulInstaller {
 
     private static void hand(Activity activity, File file, String name, Follow follow) throws IOException {
         Context context = activity.getApplicationContext();
+        boolean allowed = allowed(context);
         PackageInstaller installer = context.getPackageManager().getPackageInstaller();
         for (PackageInstaller.SessionInfo mine : installer.getMySessions()) {
             try {
@@ -165,6 +172,18 @@ final class PoulInstaller {
                     return;
                 }
                 context.unregisterReceiver(this);
+                // Coming back from the settings where it was just allowed counts
+                // as a refusal for Android: the same file is handed again.
+                if (status == PackageInstaller.STATUS_FAILURE_ABORTED && !allowed && allowed(context)) {
+                    new Thread(() -> {
+                        try {
+                            hand(activity, file, name, follow);
+                        } catch (Exception e) {
+                            follow.end("failed");
+                        }
+                    }).start();
+                    return;
+                }
                 follow.end(status == PackageInstaller.STATUS_SUCCESS ? null
                     : status == PackageInstaller.STATUS_FAILURE_ABORTED ? "refused"
                     : status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ? "incompatible" : "failed");
