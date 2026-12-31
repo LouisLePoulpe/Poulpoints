@@ -67,7 +67,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Se connecter'), findsWidgets);
       expect(find.text('À propos'), findsOneWidget);
-      expect(find.text('Version 0.9.1 (build 31)'), findsOneWidget);
+      expect(find.text('Version 0.10.0 (build 32)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Sauvegardes'),
         110,
@@ -104,7 +104,9 @@ void main() {
     },
   );
 
-  testWidgets('Chosen default project persists and new tasks use it', (tester) async {
+  testWidgets('Chosen default project persists and new tasks use it', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -123,8 +125,10 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     // The newly built tile may still be partially outside the viewport.
-    final defaultProjectTile =
-        find.widgetWithText(ListTile, 'Projet par défaut');
+    final defaultProjectTile = find.widgetWithText(
+      ListTile,
+      'Projet par défaut',
+    );
     await tester.ensureVisible(defaultProjectTile);
     await tester.pumpAndSettle();
     await tester.tap(defaultProjectTile);
@@ -138,12 +142,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Nouvelle tâche'));
     await tester.pumpAndSettle();
-    final listField = find.widgetWithText(DropdownButtonFormField<String>, 'Liste');
-    expect(tester.widget<DropdownButtonFormField<String>>(listField).initialValue, 'Travail');
+    final listField = find.widgetWithText(
+      DropdownButtonFormField<String>,
+      'Liste',
+    );
+    expect(
+      tester.widget<DropdownButtonFormField<String>>(listField).initialValue,
+      'Travail',
+    );
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });
-
 }
 
 class SettingsRepository extends TaskRepository {

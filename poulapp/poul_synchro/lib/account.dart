@@ -175,6 +175,10 @@ class PoulAccount {
 
   final Eurobase api;
   final AccountStore _store;
+
+  /// Where the account is kept; the apps may keep small things of their own
+  /// next to it, under other names.
+  AccountStore get store => _store;
   final int Function()? _now;
 
   /// Password to key, wherever the app wants the work done.

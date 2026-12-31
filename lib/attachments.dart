@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import 'cloud/supabase_cloud.dart';
 
 class Attachments extends StatefulWidget {
@@ -66,8 +67,7 @@ class _AttachmentsState extends State<Attachments> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => error =
-              'Pièces jointes indisponibles. Vérifiez la connexion et synchronisez la tâche.',
+          () => error = 'Pièces jointes indisponibles. Vérifiez la connexion et synchronisez la tâche.',
         );
       }
     }
@@ -84,8 +84,7 @@ class _AttachmentsState extends State<Attachments> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => error =
-              'Impossible de transférer le fichier. Limites : 10 Mo par fichier, 10 fichiers par tâche, 100 Mo par compte.',
+          () => error = 'Impossible de transférer le fichier. Limites : 10 Mo par fichier, 10 fichiers par tâche, 100 Mo par compte.',
         );
       }
     } finally {

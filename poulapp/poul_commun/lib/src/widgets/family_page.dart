@@ -2,20 +2,24 @@ import 'package:flutter/material.dart';
 
 import '../art/poulpe.dart';
 import '../family.dart';
+import '../store.dart';
 import '../theme/poul_theme.dart';
 import 'header.dart';
+import 'updates.dart';
 
-/// « La famille Poulp »: from one app to another.
+/// « La famille Poulp »: from one app to another, and where to install them.
 class FamilyPage extends StatefulWidget {
   const FamilyPage({
     super.key,
     required this.current,
     this.family = const PoulFamily(),
+    this.store = const PoulStore(),
     this.notes = const {},
   });
 
   final PoulApp current;
   final PoulFamily family;
+  final PoulStore store;
 
   /// One line of news per app, instead of what it is for.
   final Map<PoulApp, String> notes;
@@ -36,96 +40,182 @@ class FamilyPage extends StatefulWidget {
 }
 
 class _FamilyPageState extends State<FamilyPage> {
-  late final Future<Set<PoulApp>> _installed = widget.family.installed();
+  late final _installs = PoulInstalls(widget.store, widget.current);
+  late final AppLifecycleListener _life;
+  Set<PoulApp> _installed = const {};
+  Map<PoulApp, PoulRelease> _offers = const {};
 
-  Future<void> _open(PoulApp app, bool installed) async {
+  /// The catalogue was read, or could not be.
+  bool? _reached;
+
+  @override
+  void initState() {
+    super.initState();
+    _installs.addListener(_moved);
+    // An app may have been installed or removed in the meantime.
+    _life = AppLifecycleListener(onResume: _look);
+    _look();
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    _installs.dispose();
+    super.dispose();
+  }
+
+  void _moved() => setState(() {});
+
+  Future<void> _look() async {
+    final installed = await widget.family.installed();
+    if (!mounted) return;
+    setState(() => _installed = installed);
+    final offers = await widget.store.look();
+    if (!mounted) return;
+    setState(() {
+      _reached = offers != null;
+      if (offers != null) {
+        _offers = {
+          // This very app, when it was not put here by an installer.
+          for (final MapEntry(key: app, value: release)
+              in offers.releases.entries)
+            if (app != widget.current || release.from != null) app: release,
+        };
+      }
+    });
+  }
+
+  void _say(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _open(PoulApp app, bool here) async {
     if (app == widget.current) return Navigator.of(context).pop();
-    final messenger = ScaffoldMessenger.of(context);
-    if (installed && await widget.family.open(app)) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text('${app.label} n’est pas sur cet appareil.')),
+    if (here && await widget.family.open(app)) return;
+    if (!mounted) return;
+    if (_offers[app] case final release? when !here) return _install(release);
+    _say(
+      app.packageName == null
+          ? '${app.label} arrive bientôt.'
+          : app.command == null && PoulFamily.onComputer
+          ? '${app.label} s’installe sur un téléphone.'
+          : _reached == false
+          ? StoreProblem.network.message
+          : '${app.label} n’est pas sur cet appareil.',
+    );
+  }
+
+  Future<void> _install(PoulRelease release) async {
+    // Android can be asked again; only one download at a time.
+    if (_installs.progress.values.any((value) => value < 1)) return;
+    final app = release.app;
+    if (app == widget.current) {
+      await UpdatesSheet.show(context, app, [release], widget.store);
+      return;
+    }
+    final installed = await _installs.run([release]);
+    if (!mounted) return;
+    if (installed) {
+      await _look();
+      if (!mounted) return;
+      _say(
+        release.from == null
+            ? '${app.label} est installée.'
+            : '${app.label} est à jour.',
       );
+    } else if (_installs.problems[app] case final problem?) {
+      _say(problem.message);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = PoulColors.of(context);
+    final installed = {..._installed, ..._installs.done, widget.current};
+    final scale = MediaQuery.textScalerOf(context).scale;
     return Scaffold(
       backgroundColor: c.header,
       body: SafeArea(
-        child: FutureBuilder(
-          future: _installed,
-          builder: (context, snapshot) {
-            final installed = {...?snapshot.data, widget.current};
-            return CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 8, 6),
-                  sliver: SliverToBoxAdapter(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              'La famille Poulp',
-                              style: PoulText.title(
-                                32,
-                                weight: FontWeight.w700,
-                                color: c.headerInk,
-                              ),
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          tooltip: 'Fermer',
-                          icon: Icon(
-                            Icons.close_rounded,
-                            size: 30,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 8, 6),
+              sliver: SliverToBoxAdapter(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'La famille Poulp',
+                          style: PoulText.title(
+                            32,
+                            weight: FontWeight.w700,
                             color: c.headerInk,
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-                  sliver: SliverGrid.builder(
-                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 220,
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 14,
-                      mainAxisExtent:
-                          168 + MediaQuery.textScalerOf(context).scale(46),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      tooltip: 'Fermer',
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 30,
+                        color: c.headerInk,
+                      ),
                     ),
-                    itemCount: PoulApp.values.length,
-                    itemBuilder: (context, i) {
-                      final app = PoulApp.values[i];
-                      final here = installed.contains(app);
-                      return _Tile(
-                        app: app,
-                        here: here,
-                        note: app == widget.current
-                            ? 'Tu es ici'
-                            : here
-                            ? widget.notes[app] ?? app.purpose
-                            : app.packageName == null
-                            ? app.purpose
-                            : app.command == null && PoulFamily.onComputer
-                            ? 'Sur le téléphone'
-                            : 'Pas installée',
-                        onTap: () => _open(app, here),
-                      );
-                    },
-                  ),
+                  ],
                 ),
-              ],
-            );
-          },
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+              sliver: SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 220,
+                  mainAxisSpacing: 14,
+                  crossAxisSpacing: 14,
+                  // The same height with or without a button: nothing moves
+                  // when the catalogue arrives.
+                  mainAxisExtent: 174 + scale(68),
+                ),
+                itemCount: PoulApp.values.length,
+                itemBuilder: (context, i) {
+                  final app = PoulApp.values[i];
+                  final here = installed.contains(app);
+                  final release = _installs.done.contains(app)
+                      ? null
+                      : _offers[app];
+                  return _Tile(
+                    app: app,
+                    here: here,
+                    note: app.packageName == null
+                        ? app.purpose
+                        : app == widget.current
+                        ? 'Tu es ici'
+                        : here
+                        ? widget.notes[app] ?? app.purpose
+                        : app.command == null && PoulFamily.onComputer
+                        ? 'Sur le téléphone'
+                        : release == null
+                        ? 'Pas installée'
+                        : app.purpose,
+                    action: app.packageName == null
+                        ? 'Bientôt'
+                        : release == null
+                        ? null
+                        : here
+                        ? 'Mettre à jour'
+                        : 'Installer · ${release.weight}',
+                    progress: _installs.progress[app],
+                    onAction: release == null ? null : () => _install(release),
+                    onTap: () => _open(app, here),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -138,48 +228,121 @@ class _Tile extends StatelessWidget {
     required this.here,
     required this.note,
     required this.onTap,
+    this.action,
+    this.onAction,
+    this.progress,
   });
   final PoulApp app;
   final bool here;
   final String note;
+
+  /// The button under it; without [onAction], only a word.
+  final String? action;
+  final VoidCallback? onAction;
+  final double? progress;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = PoulColors.of(context);
+    return Material(
+      color: c.background,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(26),
+        side: BorderSide(color: c.edge, width: 2.5),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        excludeFromSemantics: true,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
+          child: Column(
+            children: [
+              Semantics(
+                button: true,
+                label: '${app.label}, $note',
+                excludeSemantics: true,
+                onTap: onTap,
+                child: Column(
+                  children: [
+                    Opacity(
+                      opacity: here ? 1 : .45,
+                      child: Poulpe(app, size: 118),
+                    ),
+                    const SizedBox(height: 4),
+                    PoulName(app, size: 21),
+                    Text(
+                      note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: PoulText.body(
+                        14,
+                        weight: FontWeight.w700,
+                        color: c.rowMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              if (progress case final value?)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: InstallProgress(value),
+                )
+              else if (action case final action?)
+                _Action(action, app: app, onTap: onAction),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small pill: yellow to press, plain when it only says something.
+class _Action extends StatelessWidget {
+  const _Action(this.text, {required this.app, this.onTap});
+  final String text;
+  final PoulApp app;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PoulColors.of(context);
+    final pill = FittedBox(
+      child: Text(
+        text,
+        style: PoulText.body(
+          15,
+          weight: FontWeight.w800,
+          color: onTap == null ? c.rowMuted : PoulColors.navy,
+        ),
+      ),
+    );
     return Semantics(
-      button: true,
-      label: '${app.label}, $note',
-      excludeSemantics: true,
+      button: onTap != null,
+      label: onTap == null ? null : '$text ${app.label}',
+      excludeSemantics: onTap != null,
+      onTap: onTap,
       child: Material(
-        color: c.background,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(26),
-          side: BorderSide(color: c.edge, width: 2.5),
+        color: onTap == null ? c.bar : PoulColors.yellow,
+        shape: StadiumBorder(
+          side: onTap == null
+              ? BorderSide.none
+              : BorderSide(color: c.edge, width: 2),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 12, 6, 10),
-            child: Column(
-              children: [
-                Opacity(opacity: here ? 1 : .45, child: Poulpe(app, size: 128)),
-                const SizedBox(height: 4),
-                PoulName(app, size: 21),
-                Text(
-                  note,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: PoulText.body(
-                    14,
-                    weight: FontWeight.w700,
-                    color: c.rowMuted,
-                  ),
-                ),
-              ],
-            ),
+          excludeFromSemantics: true,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 96),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: pill,
           ),
         ),
       ),

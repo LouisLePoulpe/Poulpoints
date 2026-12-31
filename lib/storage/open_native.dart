@@ -11,9 +11,8 @@ Future<DatabaseHandle> openStorage() async {
   await directory.create(recursive: true);
   // Sembast IO is single-process. Hold an OS lock for the entire session;
   // the operating system releases it even after a crash.
-  final lock = await File(
-    p.join(directory.path, 'poulpoints-v4.lock'),
-  ).open(mode: FileMode.append);
+  final lock = await File(p.join(directory.path, 'poulpoints-v4.lock'))
+      .open(mode: FileMode.append);
   try {
     await lock.lock(FileLock.exclusive);
     final db = await databaseFactoryIo.openDatabase(

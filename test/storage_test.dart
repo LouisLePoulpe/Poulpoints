@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
 import 'package:sembast/sembast_io.dart';
@@ -78,27 +79,24 @@ void main() {
     },
   );
 
-  test(
-    'Queued writes keep order and previous snapshot; invalid import leaves data',
-    () async {
-      await repo.load(prefs);
-      await Future.wait(
-        List.generate(20, (i) => repo.save(sample('Version $i'))),
-      );
-      expect((await repo.load(prefs)).tasks.single.title, 'Version 19');
-      expect((await repo.previous())!.tasks.single.title, 'Version 18');
-      expect(
-        () => TaskSnapshot.fromJson({
-          ...sample('Bad').toJson(),
-          'schemaVersion': 99,
-        }),
-        throwsFormatException,
-      );
-      expect((await repo.load(prefs)).tasks.single.title, 'Version 19');
-      await repo.save((await repo.previous())!);
-      expect((await repo.load(prefs)).tasks.single.title, 'Version 18');
-    },
-  );
+  test('Queued writes keep order and previous snapshot; invalid import leaves data', () async {
+    await repo.load(prefs);
+    await Future.wait(
+      List.generate(20, (i) => repo.save(sample('Version $i'))),
+    );
+    expect((await repo.load(prefs)).tasks.single.title, 'Version 19');
+    expect((await repo.previous())!.tasks.single.title, 'Version 18');
+    expect(
+      () => TaskSnapshot.fromJson({
+        ...sample('Bad').toJson(),
+        'schemaVersion': 99,
+      }),
+      throwsFormatException,
+    );
+    expect((await repo.load(prefs)).tasks.single.title, 'Version 19');
+    await repo.save((await repo.previous())!);
+    expect((await repo.load(prefs)).tasks.single.title, 'Version 18');
+  });
 
   test('Transaction failure rolls back current and backup together', () async {
     await repo.load(prefs);

@@ -6,6 +6,7 @@ import 'package:poulpoints/integration/projection.dart';
 import 'package:poulpoints/storage/task_repository.dart';
 import 'package:poulpoints/cloud/cloud_sync.dart';
 import 'package:poulpoints/cloud/supabase_cloud.dart';
+
 import 'cloud_resilience_test.dart' show FakeServer, snapshot, task;
 
 class CountingServer extends FakeServer {
@@ -71,9 +72,9 @@ void main() {
         tags: ['maison', 'urgent'],
         snoozedUntil: due.add(const Duration(minutes: 10)),
       );
-      final saved = TaskSnapshot.fromJson(
-        snapshot([original]).toJson(),
-      ).tasks.single;
+      final saved = TaskSnapshot.fromJson(snapshot([original]).toJson())
+          .tasks
+          .single;
       expect(saved.reminders, [0, 15, 60]);
       expect(saved.tags, ['maison', 'urgent']);
       expect(projectTasks([saved])['tasks'][0]['remindAts'], [
@@ -85,29 +86,26 @@ void main() {
       expect(projectTasks([completeTask(saved, true)])['tasks'], isEmpty);
     },
   );
-  test(
-    'Moving one occurrence retains the original cadence, skipping resets snooze',
-    () {
-      final original = Task(
-        id: 'r',
-        title: 'R',
-        list: 'Personnel',
-        dueDate: DateTime(2027, 1, 2, 10),
-        recurrence: 'weekly',
-        reminderOffsets: [0, 60],
-        hasDueTime: true,
-      );
-      final moved = moveOccurrence(original, DateTime(2027, 1, 4, 10));
-      final next = completeTask(
-        moved.copyWith(snoozedUntil: DateTime(2027, 1, 4, 11)),
-        true,
-      );
-      expect(next.dueDate, asWall(DateTime(2027, 1, 9, 10)));
-      expect(next.occurrenceAnchor, isNull);
-      expect(next.snoozedUntil, isNull);
-      expect(next.reminders, [0, 60]);
-    },
-  );
+  test('Moving one occurrence retains the original cadence, skipping resets snooze', () {
+    final original = Task(
+      id: 'r',
+      title: 'R',
+      list: 'Personnel',
+      dueDate: DateTime(2027, 1, 2, 10),
+      recurrence: 'weekly',
+      reminderOffsets: [0, 60],
+      hasDueTime: true,
+    );
+    final moved = moveOccurrence(original, DateTime(2027, 1, 4, 10));
+    final next = completeTask(
+      moved.copyWith(snoozedUntil: DateTime(2027, 1, 4, 11)),
+      true,
+    );
+    expect(next.dueDate, asWall(DateTime(2027, 1, 9, 10)));
+    expect(next.occurrenceAnchor, isNull);
+    expect(next.snoozedUntil, isNull);
+    expect(next.reminders, [0, 60]);
+  });
   for (final decision in [
     CloudDecision.push,
     CloudDecision.pull,
@@ -185,41 +183,38 @@ void main() {
       );
     },
   );
-  test(
-    'Removing a project and moving every task propagates without resurrecting it',
-    () async {
-      final cloud = FakeServer();
-      addTearDown(cloud.dispose);
-      final first = await CloudSync.synchronize(
-        cloud: cloud,
-        local: TaskSnapshot(
-          tasks: [task('x', 'X').copyWith(list: 'À retirer')],
-          projects: ['Personnel', 'À retirer'],
-          deleted: {},
-        ),
-        baseline: null,
-      );
-      final next = await CloudSync.synchronize(
-        cloud: cloud,
-        local: snapshot([
-          first.snapshot.tasks.single.copyWith(list: 'Personnel'),
-        ]),
-        baseline: first.baseline,
-      );
-      expect(next.snapshot.projects, ['Personnel']);
-      expect(
-        cloud.rows['poulpoints_project_records']!['À retirer']!['deleted'],
-        true,
-      );
-      final other = await CloudSync.synchronize(
-        cloud: cloud,
-        local: first.snapshot,
-        baseline: first.baseline,
-      );
-      expect(other.snapshot.projects, ['Personnel']);
-      expect(other.snapshot.tasks.single.list, 'Personnel');
-    },
-  );
+  test('Removing a project and moving every task propagates without resurrecting it', () async {
+    final cloud = FakeServer();
+    addTearDown(cloud.dispose);
+    final first = await CloudSync.synchronize(
+      cloud: cloud,
+      local: TaskSnapshot(
+        tasks: [task('x', 'X').copyWith(list: 'À retirer')],
+        projects: ['Personnel', 'À retirer'],
+        deleted: {},
+      ),
+      baseline: null,
+    );
+    final next = await CloudSync.synchronize(
+      cloud: cloud,
+      local: snapshot([
+        first.snapshot.tasks.single.copyWith(list: 'Personnel'),
+      ]),
+      baseline: first.baseline,
+    );
+    expect(next.snapshot.projects, ['Personnel']);
+    expect(
+      cloud.rows['poulpoints_project_records']!['À retirer']!['deleted'],
+      true,
+    );
+    final other = await CloudSync.synchronize(
+      cloud: cloud,
+      local: first.snapshot,
+      baseline: first.baseline,
+    );
+    expect(other.snapshot.projects, ['Personnel']);
+    expect(other.snapshot.tasks.single.list, 'Personnel');
+  });
   test('Malformed new reminder and tag fields are rejected', () {
     for (final patch in [
       {

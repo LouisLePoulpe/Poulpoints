@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sembast/sembast_memory.dart';
@@ -8,6 +9,7 @@ import 'package:poulpoints/models.dart';
 import 'package:poulpoints/integration/runtime.dart';
 import 'package:poulpoints/storage/database_handle.dart';
 import 'package:poulpoints/storage/task_repository.dart';
+
 import 'widget_storage_test.dart' show BackgroundBridge;
 
 class Vault extends SessionStore {

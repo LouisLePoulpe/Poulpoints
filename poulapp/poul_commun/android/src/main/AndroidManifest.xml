@@ -17,6 +17,9 @@
         <package android:name="fr.louis.focus.essai" />
         <package android:name="fr.louis.focus.debug" />
     </queries>
+    <!-- Installer et mettre à jour les applis de la famille, après contrôle de
+         leur signature ; Android demande chaque fois à la personne. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
         <!-- Ouvert par une autre appli de la famille, qui demande le compte.
              L'écran vérifie qui demande, puis pose la question. -->

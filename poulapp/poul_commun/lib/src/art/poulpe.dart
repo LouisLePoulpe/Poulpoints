@@ -12,14 +12,14 @@ enum PoulApp {
   pitance('Pitance', 'fr.poulpitance.app', 'Repas et courses', 'poulpitance'),
   pecule('Pécule', 'fr.louislepoulpe.mescomptes', 'Mes comptes', 'poulpecule'),
   pause('Pause', 'fr.louis.focus', 'Mes limites'),
-  picto('Picto', null, 'Créer un logo');
+  picto('Picto', null, 'Mes notes');
 
   const PoulApp(this.suffix, this.packageName, this.purpose, [this.command]);
 
   /// Name after « Poul ».
   final String suffix;
 
-  /// Android identifier; null when the app is not one to open.
+  /// Android identifier; null when the app does not exist yet.
   final String? packageName;
   final String purpose;
 

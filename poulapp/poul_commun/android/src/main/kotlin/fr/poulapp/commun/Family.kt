@@ -39,6 +39,14 @@ object Family {
         false
     }
 
+    /** What the catalogue is compared with. */
+    @Suppress("DEPRECATION")
+    fun version(context: Context, name: String): Map<String, Any?> {
+        val info = context.packageManager.getPackageInfo(name, 0)
+        val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        return mapOf("package" to name, "version" to info.versionName, "code" to code)
+    }
+
     /**
      * Whether [name] really is an app of the family: anybody can take a
      * package name, nobody else can sign with these keys.

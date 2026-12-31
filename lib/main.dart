@@ -101,6 +101,9 @@ class _PoulpointsAppState extends State<PoulpointsApp> {
     if (mounted) setState(() => monday = value);
   }
 
+  PoulAccount? get _account =>
+      widget.account ?? IntegrationRuntime.instance.account;
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'PoulPoints',
@@ -114,14 +117,18 @@ class _PoulpointsAppState extends State<PoulpointsApp> {
     themeMode: themeMode,
     theme: poulTheme(Brightness.light),
     darkTheme: poulTheme(Brightness.dark),
-    home: TasksPage(
-      repository: widget.repository,
-      integrationBridge: widget.integrationBridge,
-      account: widget.account ?? IntegrationRuntime.instance.account,
-      monday: monday,
-      onFirstDayChanged: changeFirstDay,
-      themeMode: themeMode,
-      onThemeModeChanged: (mode) => setState(() => themeMode = mode),
+    home: PoulUpdates(
+      app: PoulApp.points,
+      account: _account,
+      child: TasksPage(
+        repository: widget.repository,
+        integrationBridge: widget.integrationBridge,
+        account: _account,
+        monday: monday,
+        onFirstDayChanged: changeFirstDay,
+        themeMode: themeMode,
+        onThemeModeChanged: (mode) => setState(() => themeMode = mode),
+      ),
     ),
   );
 }

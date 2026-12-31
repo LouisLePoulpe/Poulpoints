@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:sembast/sembast_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
@@ -94,35 +95,32 @@ void main() {
     },
   );
 
-  test(
-    'Atomic completion preserves unrelated edits, tombstones, reminders and cloud checkpoint',
-    () async {
-      final other = TaskRepository(repo.handle);
-      await other.load(prefs);
-      final tasks = initial.tasks.toList();
-      tasks[1] = tasks[1].copyWith(title: 'Modification récente');
-      await other.save(
-        TaskSnapshot(
-          tasks: tasks,
-          projects: initial.projects,
-          deleted: initial.deleted,
-        ),
-      );
-      final result = await repo.completeFromWidget('a:42', 'a', '42');
-      expect(result.changed, isTrue);
-      expect(result.snapshot.tasks[1].title, 'Modification récente');
-      final next = result.snapshot.tasks.first;
-      expect(next.dueDate, asWall(DateTime(2027, 1, 3, 10)));
-      expect(next.location, 'Maison');
-      expect(next.reminderMinutes, 15);
-      expect(next.subtasks.single.done, isFalse);
-      expect(result.snapshot.deleted, {'old': 4});
-      expect(await repo.readCloudCheckpoint(), {'checkpoint': 'preserved'});
-      await repo.save(
-        result.snapshot,
-      ); // no false stale-revision conflict after widget
-    },
-  );
+  test('Atomic completion preserves unrelated edits, tombstones, reminders and cloud checkpoint', () async {
+    final other = TaskRepository(repo.handle);
+    await other.load(prefs);
+    final tasks = initial.tasks.toList();
+    tasks[1] = tasks[1].copyWith(title: 'Modification récente');
+    await other.save(
+      TaskSnapshot(
+        tasks: tasks,
+        projects: initial.projects,
+        deleted: initial.deleted,
+      ),
+    );
+    final result = await repo.completeFromWidget('a:42', 'a', '42');
+    expect(result.changed, isTrue);
+    expect(result.snapshot.tasks[1].title, 'Modification récente');
+    final next = result.snapshot.tasks.first;
+    expect(next.dueDate, asWall(DateTime(2027, 1, 3, 10)));
+    expect(next.location, 'Maison');
+    expect(next.reminderMinutes, 15);
+    expect(next.subtasks.single.done, isFalse);
+    expect(result.snapshot.deleted, {'old': 4});
+    expect(await repo.readCloudCheckpoint(), {'checkpoint': 'preserved'});
+    await repo.save(
+      result.snapshot,
+    ); // no false stale-revision conflict after widget
+  });
 
   test(
     'A durable receipt prevents recurrence advancing again after retry/reload',
@@ -139,43 +137,40 @@ void main() {
     },
   );
 
-  test(
-    'Cold execution saves without building any app and retries failed projection safely',
-    () async {
-      final bridge = BackgroundBridge()..failPublish = true;
-      bridge.pending.add({
-        'token': 'a:42',
-        'action': 'complete',
-        'id': 'a',
-        'revision': '42',
-      });
-      var runtime = IntegrationRuntime(
-        bridge: bridge,
-        repository: Future.value(repo),
-      );
-      await runtime.start(); // commit succeeded, publishing failed
-      expect(bridge.pending, hasLength(1));
-      expect(
-        (await repo.load(prefs)).tasks.first.dueDate,
-        asWall(DateTime(2027, 1, 3, 10)),
-      );
-      bridge.failPublish = false;
-      runtime = IntegrationRuntime(
-        bridge: bridge,
-        repository: Future.value(repo),
-      );
-      await runtime.start();
-      expect(bridge.pending, isEmpty);
-      expect(
-        (await repo.load(prefs)).tasks.first.dueDate,
-        asWall(DateTime(2027, 1, 3, 10)),
-      );
-      expect(
-        bridge.projection!['tasks'][0]['remindAt'],
-        DateTime(2027, 1, 3, 9, 45).millisecondsSinceEpoch,
-      );
-    },
-  );
+  test('Cold execution saves without building any app and retries failed projection safely', () async {
+    final bridge = BackgroundBridge()..failPublish = true;
+    bridge.pending.add({
+      'token': 'a:42',
+      'action': 'complete',
+      'id': 'a',
+      'revision': '42',
+    });
+    var runtime = IntegrationRuntime(
+      bridge: bridge,
+      repository: Future.value(repo),
+    );
+    await runtime.start(); // commit succeeded, publishing failed
+    expect(bridge.pending, hasLength(1));
+    expect(
+      (await repo.load(prefs)).tasks.first.dueDate,
+      asWall(DateTime(2027, 1, 3, 10)),
+    );
+    bridge.failPublish = false;
+    runtime = IntegrationRuntime(
+      bridge: bridge,
+      repository: Future.value(repo),
+    );
+    await runtime.start();
+    expect(bridge.pending, isEmpty);
+    expect(
+      (await repo.load(prefs)).tasks.first.dueDate,
+      asWall(DateTime(2027, 1, 3, 10)),
+    );
+    expect(
+      bridge.projection!['tasks'][0]['remindAt'],
+      DateTime(2027, 1, 3, 9, 45).millisecondsSinceEpoch,
+    );
+  });
 
   test(
     'Concurrent duplicate completions advance recurrence exactly once',

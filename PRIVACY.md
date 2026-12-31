@@ -8,6 +8,8 @@ Dans les versions construites pour le compte PoulApp, les tâches et projets son
 
 Le compagnon KDE utilise une projection locale et une file de commandes. Les notifications peuvent révéler les titres selon les réglages du téléphone ou du bureau. Les exports de sauvegarde contiennent vos données : conservez-les dans un emplacement privé.
 
+L’écran « La famille Poulp » lit la liste des versions publiées des applis PoulApp sur GitHub ; avec un compte PoulApp, l’application la lit aussi à l’ouverture, au plus toutes les six heures. GitHub reçoit alors l’adresse IP de l’appareil, comme pour toute page web, et rien d’autre : ni compte, ni tâche, ni identifiant. Une application n’est téléchargée puis installée que si vous l’acceptez.
+
 Aucun module publicitaire ou analytique n’a été ajouté à l’application. Pour effacer les données hébergées et le compte, contacter l’administrateur du serveur choisi ; une interface d’effacement complet du compte n’est pas encore fournie. Les suppressions de tâches utilisent des marqueurs conservés pour synchroniser les appareils.
 
 ## Pièces jointes

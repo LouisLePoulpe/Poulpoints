@@ -6,12 +6,10 @@ void main() {
   test(
     'French calendar supports both week starts without changing language',
     () async {
-      final monday = await const PoulpointsCalendarDelegate(
-        true,
-      ).load(const Locale('fr'));
-      final sunday = await const PoulpointsCalendarDelegate(
-        false,
-      ).load(const Locale('fr'));
+      final monday = await const PoulpointsCalendarDelegate(true)
+          .load(const Locale('fr'));
+      final sunday = await const PoulpointsCalendarDelegate(false)
+          .load(const Locale('fr'));
       expect(monday.firstDayOfWeekIndex, 1);
       expect(sunday.firstDayOfWeekIndex, 0);
       expect(monday.cancelButtonLabel, 'Annuler');

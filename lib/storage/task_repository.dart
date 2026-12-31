@@ -44,8 +44,7 @@ class TaskSnapshot {
           (offsets is! List ||
               offsets.length > 20 ||
               offsets.any((v) => v is! int || v < 0 || v > 525600) ||
-              (offsets.isNotEmpty &&
-                  item['dueDate'] == null))) {
+              (offsets.isNotEmpty && item['dueDate'] == null))) {
         throw const FormatException('Liste de rappels invalide');
       }
       final tags = item['tags'];

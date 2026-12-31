@@ -5,18 +5,15 @@ import 'package:poulpoints/task_actions.dart';
 
 void main() {
   final task = Task(id: 'file-task', title: 'Document', list: 'Personnel');
-  test(
-    'Completion retires attachments exactly once and reopening does not restore them',
-    () {
-      final completed = completeTask(task, true);
-      expect(completed.attachmentCycle, 1);
-      expect(completeTask(completed, true).attachmentCycle, 1);
-      final reopened = completeTask(completed, false);
-      expect(reopened.done, false);
-      expect(reopened.attachmentCycle, 1);
-      expect(completeTask(reopened, true).attachmentCycle, 2);
-    },
-  );
+  test('Completion retires attachments exactly once and reopening does not restore them', () {
+    final completed = completeTask(task, true);
+    expect(completed.attachmentCycle, 1);
+    expect(completeTask(completed, true).attachmentCycle, 1);
+    final reopened = completeTask(completed, false);
+    expect(reopened.done, false);
+    expect(reopened.attachmentCycle, 1);
+    expect(completeTask(reopened, true).attachmentCycle, 2);
+  });
   test('Recurring completion retires current occurrence attachments', () {
     final recurring = task.copyWith(
       recurrence: 'daily',

@@ -23,10 +23,9 @@ class PlatformBridge {
 
   Future<List<Map<String, dynamic>>> commands() async {
     if (Platform.isAndroid) {
-      return (jsonDecode(await channel.invokeMethod<String>('commands') ?? '[]')
-              as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
+      return (jsonDecode(
+        await channel.invokeMethod<String>('commands') ?? '[]',
+      ) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     }
     if (!Platform.isLinux) return [];
     final queue = Directory('${folder.path}/commands');

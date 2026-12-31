@@ -19,18 +19,53 @@ class PoulCommunPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
     PluginRegistry.ActivityResultListener, PluginRegistry.NewIntentListener {
     private lateinit var context: Context
     private lateinit var channel: MethodChannel
+    private lateinit var store: MethodChannel
     private var binding: ActivityPluginBinding? = null
     private var waiting: MethodChannel.Result? = null
     private var item: String? = null
+    private var familyAsked = false
 
     override fun onAttachedToEngine(b: FlutterPlugin.FlutterPluginBinding) {
         context = b.applicationContext
         channel = MethodChannel(b.binaryMessenger, "fr.poulapp/family")
         channel.setMethodCallHandler(this)
+        store = MethodChannel(b.binaryMessenger, "fr.poulapp/store")
+        store.setMethodCallHandler(::onStoreCall)
     }
 
-    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) =
+    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        store.setMethodCallHandler(null)
+    }
+
+    /** The versions on this phone, and installing others: lib/src/store.dart. */
+    private fun onStoreCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "own" -> result.success(context.packageName)
+            "versions" -> result.success(
+                call.arguments<Map<String, String>>()!!.mapNotNull { (app, name) ->
+                    Family.find(context, name)?.let { app to Family.version(context, it) }
+                }.toMap(),
+            )
+            "install" -> {
+                val activity = binding?.activity ?: return result.success("failed")
+                PoulInstaller.install(
+                    activity, call.argument("url")!!, call.argument("package")!!, call.argument("sha256")!!,
+                    call.argument<Number>("size")!!.toLong(),
+                    object : PoulInstaller.Follow {
+                        override fun progress(done: Double) = store.invokeMethod("progress", done)
+                        override fun end(problem: String?) = store.invokeMethod("end", problem)
+                    },
+                )
+                result.success(null)
+            }
+            "takeFamily" -> {
+                result.success(familyAsked)
+                familyAsked = false
+            }
+            else -> result.notImplemented()
+        }
+    }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -107,8 +142,13 @@ class PoulCommunPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
     override fun onNewIntent(intent: Intent): Boolean {
         val asked = intent.getStringExtra(ITEM) ?: return false
         intent.removeExtra(ITEM)
-        item = asked
-        channel.invokeMethod("item", null)
+        if (asked == FAMILY) {
+            familyAsked = true
+            store.invokeMethod("family", null)
+        } else {
+            item = asked
+            channel.invokeMethod("item", null)
+        }
         return false
     }
 
@@ -117,7 +157,11 @@ class PoulCommunPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
         b.addActivityResultListener(this)
         b.addOnNewIntentListener(this)
         b.activity.intent?.let {
-            item = it.getStringExtra(ITEM) ?: item
+            when (val asked = it.getStringExtra(ITEM)) {
+                null -> {}
+                FAMILY -> familyAsked = true
+                else -> item = asked
+            }
             it.removeExtra(ITEM)
         }
     }
@@ -135,6 +179,9 @@ class PoulCommunPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
 
     companion object {
         const val ITEM = "fr.poulapp.item"
+
+        /** Not an item of the app: its screen of the family, asked by PoulPause. */
+        private const val FAMILY = "famille"
         private const val REQUEST = 0x7055
     }
 }

@@ -5,10 +5,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 import 'package:poul_commun/poul_commun.dart';
 import 'package:poul_commun/testing.dart';
 
 import '../../poul_synchro/test/fake_eurobase.dart';
+
+/// These tests have a real network: never as far as the catalogue.
+final noStore = PoulStore(
+  newClient: () => MockClient((_) => throw const SocketException('none')),
+);
 
 void main() {
   late FakeEurobase server;
@@ -359,7 +365,7 @@ void main() {
       await show(CreateAccountPage(account: account));
       await show(SignInPage(account: account));
       await show(WorkshopPage(look: PoulpeLook.random(Random(1))));
-      await show(const FamilyPage(current: PoulApp.points));
+      await show(FamilyPage(current: PoulApp.points, store: noStore));
       await tester.runAsync(
         () => account.create(
           email: 'a@example.com',

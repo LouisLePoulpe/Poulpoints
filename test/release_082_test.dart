@@ -25,7 +25,11 @@ void main() {
     expect(projection['remindAt'], due.millisecondsSinceEpoch);
     expect(projection['hasDueTime'], false);
     final saved = TaskSnapshot.fromJson(
-      TaskSnapshot(tasks: [task], projects: ['Personnel'], deleted: {}).toJson(),
+      TaskSnapshot(
+        tasks: [task],
+        projects: ['Personnel'],
+        deleted: {},
+      ).toJson(),
     );
     expect(saved.tasks.single.reminders, [0]);
     expect(saved.tasks.single.hasDueTime, false);
@@ -45,36 +49,55 @@ void main() {
     expect(overdueLabel(task, DateTime(2027, 3, 27, 10, 1)), 'En retard');
     // The Paris DST transition means this is not necessarily 48 elapsed hours.
     expect(overdueLabel(task, DateTime(2027, 3, 29, 11)), 'J+2');
-    expect(overdueLabel(fixture(due, done: true), DateTime(2027, 3, 29)), isNull);
-    expect(overdueLabel(Task(id: 'a', title: 'Sans date', list: 'Personnel'),
-        DateTime(2027, 3, 29)), isNull);
+    expect(
+      overdueLabel(fixture(due, done: true), DateTime(2027, 3, 29)),
+      isNull,
+    );
+    expect(
+      overdueLabel(
+        Task(id: 'a', title: 'Sans date', list: 'Personnel'),
+        DateTime(2027, 3, 29),
+      ),
+      isNull,
+    );
   });
 
   test('Version displayed in About corresponds to source release', () {
-    expect(poulpointsFullVersion, '0.9.1+31');
+    expect(poulpointsFullVersion, '0.10.0+32');
   });
 
-  testWidgets('New date defaults to on-time reminder even without hour', (tester) async {
+  testWidgets('New date defaults to on-time reminder even without hour', (
+    tester,
+  ) async {
     Task? result;
-    await tester.pumpWidget(MaterialApp(
-      home: Builder(builder: (context) => Scaffold(
-        body: TextButton(
-          onPressed: () async {
-            result = await Navigator.of(context).push<Task>(
-              MaterialPageRoute(builder: (_) => const TaskEditor(
-                lists: ['Personnel'],
-                initialList: 'Personnel',
-                fullScreen: true,
-              )),
-            );
-          },
-          child: const Text('Ouvrir'),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await Navigator.of(context).push<Task>(
+                  MaterialPageRoute(
+                    builder: (_) => const TaskEditor(
+                      lists: ['Personnel'],
+                      initialList: 'Personnel',
+                      fullScreen: true,
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Ouvrir'),
+            ),
+          ),
         ),
-      )),
-    ));
+      ),
+    );
     await tester.tap(find.text('Ouvrir'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Que faut-il faire ?'), 'Test');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Que faut-il faire ?'),
+      'Test',
+    );
     await Scrollable.ensureVisible(
       tester.element(find.text('Définir une échéance')),
       alignment: .5,
