@@ -45,7 +45,7 @@ Les inscriptions d'Eurobase restent coupées (Auth > Settings > « Allow new sig
 
 À coller une fois dans la console, dans cet ordre :
 
-1. Database > SQL : tout `eurobase/4-invitations.sql`. Il désigne comme gardien le seul compte qui ne finit pas par `@example.com` ; s'il y en a plusieurs, il s'arrête sans rien changer.
+1. Database > SQL : tout `eurobase/4-invitations.sql`, en remplaçant `TON-ADRESSE`, tout en haut, par l'adresse du compte PoulApp qui invitera. Sans compte à cette adresse, rien ne change. Recollé avec une autre adresse, il change qui invite.
 2. Functions > New Function, nom `inscription` : remplacer le contenu par `eurobase/inscription.js`, **décocher « Require JWT »**, puis « Save & Deploy ».
 
 - **Ce qui se passe** : l'appli envoie le code, l'adresse et le mot de passe déjà dérivé à la fonction `inscription`, qui appelle `poul_inscrire`. Le code est pris et la ligne du compte créée ensemble, ou rien. L'appli se connecte ensuite normalement.
