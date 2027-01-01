@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -258,6 +259,72 @@ void main() {
     expect(find.textContaining('pas encore de compte'), findsOneWidget);
     answer = first.handover;
     await press(tester, find.text('Continuer avec le compte de PoulPlan'));
+    await until(tester, () => second.signedIn);
+    expect(second.name, 'Ana');
+    debugDefaultTargetPlatformOverride = null;
+    await close(tester, [first, second]);
+  });
+
+  testWidgets('the account of another app on the same computer', (
+    tester,
+  ) async {
+    await serve(tester);
+    final first = device(), second = device();
+    await tester.runAsync(
+      () => first.create(
+        email: 'a@example.com',
+        password: 'le bon mot',
+        name: 'Ana',
+      ),
+    );
+    final folder = Directory.systemTemp.createTempSync('pc');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    void put(String path, String text) => File('${folder.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+    // As each app really keeps it.
+    final kept = jsonEncode({
+      ...jsonDecode(first.handover) as Map,
+      'space': 'x',
+      'session': null,
+    });
+    for (final app in PoulApp.values) {
+      if (app.command case final name?) put('bin/$name', '');
+    }
+    put('org.poulapp.poulplan/partage/account.json', kept);
+    put('com.example.poulpoints/partage/account.json', kept);
+    put(
+      'fr.louislepoulpe.mescomptes/compte/account',
+      base64.encode(gzip.encode(utf8.encode(kept))),
+    );
+    put('fr.poulpitance.app/partage/account.json', '{"v":1'); // cut short
+    final family = PoulFamily(
+      const MethodChannel('rien'),
+      '${folder.path}/bin',
+      folder.path,
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    for (final app in [PoulApp.plan, PoulApp.points, PoulApp.pecule]) {
+      expect(await family.askAccount(app), first.handover, reason: app.label);
+    }
+    expect(await family.askAccount(PoulApp.pitance), 'none');
+    await tester.pumpWidget(
+      app(AccountPage(account: second, app: PoulApp.picto, family: family)),
+    );
+    await tester.pumpAndSettle();
+    // Only those that have an account to lend.
+    expect(find.textContaining('Continuer avec'), findsNWidgets(3));
+    final plan = find.text('Continuer avec le compte de PoulPlan');
+    await tester.tap(plan);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('a@example.com'), findsOneWidget);
+    await capture(tester, 'compte-pc-accord');
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+    expect(second.signedIn, isFalse);
+    await press(tester, plan);
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Continuer'));
     await until(tester, () => second.signedIn);
     expect(second.name, 'Ana');
     debugDefaultTargetPlatformOverride = null;

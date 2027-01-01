@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,18 +7,23 @@ import 'package:flutter/services.dart';
 
 import 'art/poulpe.dart';
 
-/// The other apps of the family on this device. Accounts and items go from one
-/// to another on Android only; on a Linux computer, they open each other.
+/// The other apps of the family on this device. Items go from one to another
+/// on Android only; on a Linux computer, they open each other and lend their
+/// account.
 class PoulFamily {
   const PoulFamily([
     this._channel = const MethodChannel('fr.poulapp/family'),
     this._launchers,
+    this._data,
   ]);
 
   final MethodChannel _channel;
 
   /// Where outils/pc/installer.sh puts the launchers on a computer.
   final String? _launchers;
+
+  /// Where the apps of a computer keep their files, each in its own folder.
+  final String? _data;
 
   File? _launcher(PoulApp app) {
     final folder =
@@ -91,9 +97,52 @@ class PoulFamily {
     }
   }
 
-  /// Asks [app] for its account; the person agrees there. « none » when it
-  /// has none, null when refused.
+  /// The apps that may lend their account. A computer knows which ones have
+  /// one; Android only says it when asked.
+  Future<Set<PoulApp>> lenders() async => {
+    for (final app in await installed())
+      if (app != PoulApp.pause && (!onComputer || _accountOf(app) != null)) app,
+  };
+
+  /// On a computer, the apps are not closed to one another: all their files
+  /// belong to the same person.
+  String? _accountOf(PoulApp app) {
+    final env = Platform.environment;
+    final data =
+        _data ??
+        switch ((env['XDG_DATA_HOME'], env['HOME'])) {
+          (final set?, _) when set.isNotEmpty => set,
+          (_, final home?) => '$home/.local/share',
+          _ => null,
+        };
+    final file = switch (app) {
+      PoulApp.points => 'com.example.poulpoints/partage/account.json',
+      PoulApp.pecule => '${app.packageName}/compte/account',
+      _ => '${app.packageName}/partage/account.json',
+    };
+    if (data == null) return null;
+    try {
+      var text = File('$data/$file').readAsStringSync();
+      // PoulPécule packs what it keeps, see its account-worker.js.
+      if (app == PoulApp.pecule) {
+        text = utf8.decode(gzip.decode(base64.decode(text)));
+      }
+      final j = jsonDecode(text) as Map<String, dynamic>;
+      return jsonEncode({
+        'v': 1,
+        'email': j['email'] as String,
+        'key': j['key'] as String,
+      });
+    } catch (_) {
+      return null; // No account there, or nothing one can use.
+    }
+  }
+
+  /// Asks [app] for its account. « none » when it has none, null when refused.
+  /// On Android the person agrees there; on a computer, whoever asks must show
+  /// them which account it is.
   Future<String?> askAccount(PoulApp app) async {
+    if (onComputer) return _accountOf(app) ?? 'none';
     if (!_supported || app.packageName == null) return 'none';
     try {
       return await _channel.invokeMethod<String>('askAccount', {

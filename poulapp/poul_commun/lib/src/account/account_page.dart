@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:poul_synchro/account.dart';
@@ -88,7 +90,7 @@ class _SignedOut extends StatefulWidget {
 }
 
 class _SignedOutState extends State<_SignedOut> {
-  late final Future<Set<PoulApp>> _others = widget.family.installed();
+  late final Future<Set<PoulApp>> _others = widget.family.lenders();
   bool _busy = false;
 
   Future<void> _continueWith(PoulApp other) async {
@@ -101,6 +103,7 @@ class _SignedOutState extends State<_SignedOut> {
     if (answer == 'none') {
       return say('${other.label} n’a pas encore de compte à partager.');
     }
+    if (PoulFamily.onComputer && !await _agrees(other, answer)) return;
     if (mounted) setState(() => _busy = true);
     try {
       await widget.account.signInWithHandover(answer);
@@ -108,6 +111,37 @@ class _SignedOutState extends State<_SignedOut> {
       say(e.message);
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  /// What Android asks in the other app.
+  Future<bool> _agrees(PoulApp other, String handover) async {
+    final email = (jsonDecode(handover) as Map)['email'];
+    return mounted &&
+        (await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Utiliser le même compte ?'),
+                content: SizedBox(
+                  width: 420,
+                  child: Text(
+                    '${widget.app.label} va se connecter avec le compte '
+                    'PoulApp de ${other.label} : $email. Elle verra ton '
+                    'poulpe et ce que tes applis partagent.',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Annuler'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Continuer'),
+                  ),
+                ],
+              ),
+            ) ??
+            false);
   }
 
   @override
@@ -142,7 +176,7 @@ class _SignedOutState extends State<_SignedOut> {
           builder: (context, others) => Column(
             children: [
               for (final other in others.data ?? const <PoulApp>{})
-                if (other != widget.app && other != PoulApp.pause)
+                if (other != widget.app)
                   PoulRow(
                     title: 'Continuer avec le compte de ${other.label}',
                     leading: Poulpe(other, size: 36),
