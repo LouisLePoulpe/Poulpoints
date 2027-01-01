@@ -70,6 +70,8 @@ void main() {
       }
       await server.stop();
     });
+    // What the page asked by itself: its connection waits that long.
+    await tester.pump(const Duration(seconds: 15));
   }
 
   testWidgets('create an account with its octopus, then the rescue key', (
@@ -84,6 +86,9 @@ void main() {
       },
     );
     await serve(tester);
+    server
+      ..signupsOff = true
+      ..trialCode = 'TESTTESTTEST';
     final account = device();
     await tester.pumpWidget(
       app(AccountPage(account: account, app: PoulApp.pitance)),
@@ -114,6 +119,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Au moins 10 caractères'), findsOneWidget);
     expect(find.text('Adresse incomplète'), findsOneWidget);
+    expect(find.text('Douze lettres ou chiffres'), findsOneWidget);
 
     await tester.tap(find.text('Faire mon poulpe'));
     await tester.pumpAndSettle();
@@ -126,6 +132,8 @@ void main() {
     await tester.tap(find.text('Garder ce poulpe'));
     await tester.pumpAndSettle();
 
+    final code = find.widgetWithText(TextFormField, 'Code d’invitation');
+    await tester.enterText(code, 'TEST-TEST-TES0');
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Prénom'),
       'Louis',
@@ -139,8 +147,18 @@ void main() {
       'une petite phrase',
     );
     await tester.pumpAndSettle();
+    final create = find.widgetWithText(FilledButton, 'Créer mon compte');
+    await press(tester, create);
+    final refused = find.textContaining('Ce code ne marche pas');
+    await until(tester, () => refused.evaluate().isNotEmpty);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.pumpAndSettle();
+    await capture(tester, 'compte-3-code-refuse');
+    expect(server.users, isEmpty);
+    await tester.enterText(code, 'test test test');
+    await tester.pumpAndSettle();
     await capture(tester, 'compte-3-creation');
-    await press(tester, find.widgetWithText(FilledButton, 'Créer mon compte'));
+    await press(tester, create);
     await until(
       tester,
       () => find.text('Je l’ai gardée').evaluate().isNotEmpty,
@@ -179,6 +197,98 @@ void main() {
     expect(account.poulpe[LookPart.color], 'coral');
     expect(account.poulpe[LookPart.hair], 'curly');
     await close(tester, [account]);
+  });
+
+  testWidgets('invite: only for the one who may, make, copy, cancel', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await serve(tester);
+    server.host = 'louis@example.com';
+    final louis = device(), marie = device();
+    await tester.runAsync(() async {
+      for (final (account, name) in [(louis, 'Louis'), (marie, 'Marie')]) {
+        await account.create(
+          email: '${name.toLowerCase()}@example.com',
+          password: 'le bon mot',
+          name: name,
+        );
+      }
+    });
+    server.signupsOff = true;
+    final invite = find.text('Inviter quelqu’un');
+
+    await tester.pumpWidget(
+      app(AccountPage(account: marie, app: PoulApp.plan)),
+    );
+    int asked() => server.requests.where((r) => r.contains('gardiens')).length;
+    await until(tester, () => asked() == 1);
+    await until(tester, () => find.text('À jour').evaluate().isNotEmpty);
+    expect(invite, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    await tester.pumpWidget(
+      app(AccountPage(account: louis, app: PoulApp.plan)),
+    );
+    await until(tester, () => invite.evaluate().isNotEmpty);
+    await capture(tester, 'compte-7-profil-inviter');
+    await tester.ensureVisible(invite);
+    await tester.tap(invite);
+    await until(
+      tester,
+      () => find.text('Aucun code en attente.').evaluate().isNotEmpty,
+    );
+    await press(tester, find.text('Créer un code'));
+    final copy = find.text('Copier l’invitation');
+    await until(tester, () => copy.evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    await capture(tester, 'compte-8-code');
+    final code = RegExp(r'([0-9A-Z]{4}-){2}[0-9A-Z]{4}').stringMatch(copied!)!;
+    expect(find.text(code), findsOneWidget);
+
+    final zoe = device();
+    await tester.runAsync(
+      () => zoe.create(
+        email: 'zoe@example.com',
+        password: 'p',
+        name: 'Zoé',
+        code: code,
+      ),
+    );
+    await press(tester, find.text('Créer un code'));
+    await until(
+      tester,
+      () => copy.evaluate().isNotEmpty && find.text(code).evaluate().isEmpty,
+    );
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Annuler ce code'));
+    await until(
+      tester,
+      () => find.text('Aucun code en attente.').evaluate().isNotEmpty,
+    );
+    expect(server.tables['poul_codes'], isEmpty);
+
+    server.down = true;
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Créer un code'));
+    await until(
+      tester,
+      () => find.textContaining('Pas de connexion').evaluate().isNotEmpty,
+    );
+    server.down = false;
+    await close(tester, [louis, marie, zoe]);
   });
 
   testWidgets('sign in: wrong password, then the rescue key', (tester) async {
@@ -409,8 +519,9 @@ void main() {
     testWidgets('every screen fits: $name', (tester) async {
       await serve(tester);
       usePhone(tester, size: size);
+      server.host = 'a@example.com';
       final account = device();
-      Future<void> show(Widget page) async {
+      Future<void> show(Widget page, {Finder? ready}) async {
         await tester.pumpWidget(
           app(
             MediaQuery(
@@ -423,6 +534,15 @@ void main() {
             brightness: Brightness.dark,
           ),
         );
+        if (ready != null) {
+          await until(tester, () {
+            final list = tester
+                .state<ScrollableState>(find.byType(Scrollable).first)
+                .position;
+            list.jumpTo(list.maxScrollExtent);
+            return ready.evaluate().isNotEmpty;
+          });
+        }
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '$page');
         await tester.pumpWidget(const SizedBox());
@@ -442,6 +562,11 @@ void main() {
       );
       await show(AccountPage(account: account, app: PoulApp.points));
       await show(RescueKeyPage(rescueKey: account.rescueKey, first: true));
+      await tester.runAsync(SignupCodes(account).create);
+      await show(
+        InvitePage(account: account),
+        ready: find.text('Annuler ce code'),
+      );
       await close(tester, [account]);
     });
   }

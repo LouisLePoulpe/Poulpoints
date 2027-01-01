@@ -11,11 +11,14 @@ import 'dart:typed_data';
 
 import 'eurobase.dart';
 import 'poul_synchro.dart';
+import 'signup_codes.dart';
+import 'src/codes.dart';
 import 'src/crypto.dart' as crypto;
 import 'src/pbkdf2.dart';
 
 export 'eurobase.dart';
 export 'poul_synchro.dart';
+export 'signup_codes.dart';
 
 /// What the password becomes. Written down, it is the rescue key: it opens
 /// the account without the password.
@@ -45,17 +48,12 @@ class AccountKey {
   static const iterations = 600000, size = 20;
   static String saltFor(String email) => 'poulapp|1|${tidyEmail(email)}';
 
-  /// Dashes, spaces, case and look-alike letters do not matter.
   factory AccountKey.fromRescue(String text) {
-    final clean = text
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^0-9A-Z]'), '')
-        .replaceAll('O', '0')
-        .replaceAll(RegExp('[IL]'), '1');
+    final clean = tidyCode(text);
     if (clean.length != 36) throw const FormatException('rescue key');
     var bits = BigInt.zero;
     for (final c in clean.split('')) {
-      final v = _letters.indexOf(c);
+      final v = codeLetters.indexOf(c);
       if (v < 0) throw const FormatException('rescue key');
       bits = (bits << 5) | BigInt.from(v);
     }
@@ -71,9 +69,6 @@ class AccountKey {
     return key;
   }
 
-  /// Without I, L, O and U, which are easily misread.
-  static const _letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-
   final Uint8List _bytes;
 
   int get _check {
@@ -88,13 +83,12 @@ class AccountKey {
       bits = (bits << 8) | BigInt.from(b);
     }
     bits = (bits << 20) | BigInt.from(_check);
-    final letters = [
-      for (var i = 35; i >= 0; i--)
-        _letters[((bits >> (5 * i)) & BigInt.from(31)).toInt()],
-    ].join();
-    return [
-      for (var i = 0; i < 36; i += 4) letters.substring(i, i + 4),
-    ].join('-');
+    return grouped(
+      [
+        for (var i = 35; i >= 0; i--)
+          codeLetters[((bits >> (5 * i)) & BigInt.from(31)).toInt()],
+      ].join(),
+    );
   }
 
   /// What the server takes for the password.
@@ -111,6 +105,7 @@ enum AccountProblem {
   emailTaken,
   confirmEmail,
   signupsClosed,
+  badCode,
   tooMany,
   offline,
   notReady,
@@ -131,6 +126,8 @@ class AccountException implements Exception {
       'Ouvre l’e-mail que tu viens de recevoir pour confirmer ton adresse, puis connecte-toi.',
     AccountProblem.signupsClosed =>
       'Les inscriptions sont fermées pour le moment.',
+    AccountProblem.badCode =>
+      'Ce code ne marche pas : il a déjà servi, il est trop vieux ou mal recopié. Demande-en un autre à Louis.',
     AccountProblem.tooMany => 'Trop d’essais. Attends quelques minutes.',
     AccountProblem.offline =>
       'Pas de connexion au serveur. Réessaie plus tard.',
@@ -297,18 +294,45 @@ class PoulAccount {
 
   // ---- Signing in
 
+  /// With an invitation [code], or without one if the server takes signups
+  /// from anybody.
   Future<void> create({
     required String email,
     required String password,
     required String name,
     String look = '',
+    String? code,
   }) => _entering(() async {
     final key = await derive(email, password);
-    await api.signUp(tidyEmail(email), key.serverPassword);
+    if (code == null) {
+      await api.signUp(tidyEmail(email), key.serverPassword);
+    } else {
+      await _signUpWith(tidyCode(code), tidyEmail(email), key.serverPassword);
+    }
     await _enter(email, key);
-    personal.put('profile', 'me', {'name': name.trim(), 'look': look});
+    if (personal.get('profile', 'me') == null) {
+      personal.put('profile', 'me', {'name': name.trim(), 'look': look});
+    }
     await sendNow();
   });
+
+  Future<void> _signUpWith(String code, String email, String password) async {
+    AccountException? refused;
+    try {
+      await api.signUpWith(code, email, password);
+    } on EurobaseError catch (e) {
+      if (e.missing) throw AccountException(AccountProblem.signupsClosed, e);
+      if (!e.refused) rethrow;
+      // Unless a first try used it, whose answer got lost.
+      refused = AccountException(AccountProblem.badCode, e);
+    }
+    try {
+      await api.signIn(email, password);
+    } on EurobaseError {
+      if (refused == null) rethrow;
+      throw refused;
+    }
+  }
 
   Future<void> signIn(String email, String password) =>
       _entering(() async => _signIn(email, await derive(email, password)));
@@ -439,6 +463,7 @@ class PoulAccount {
       for (final prepare in [...beforeLeaving]) {
         await prepare(erasing: true);
       }
+      await SignupCodes(this).cancelAll();
       await stop();
       if (personal.get('space', 'fichiers') != null) {
         final files = EurobaseFiles(api);

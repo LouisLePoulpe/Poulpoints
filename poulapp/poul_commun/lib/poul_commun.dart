@@ -4,6 +4,7 @@ library;
 export 'package:poul_synchro/account.dart';
 export 'src/account/account_page.dart';
 export 'src/account/file_store.dart';
+export 'src/account/invite_page.dart';
 export 'src/account/open_account.dart';
 export 'src/account/workshop_page.dart';
 export 'src/art/look.dart';

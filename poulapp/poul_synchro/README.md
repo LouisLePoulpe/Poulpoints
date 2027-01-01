@@ -39,6 +39,22 @@ L'essai crée trois comptes en `@example.com`, un espace « Essai » avec de fau
 - **Ce que le serveur sait quand même** : les adresses des comptes, qui partage avec qui, les dates et la taille des fichiers.
 - `eurobase/2-tout-enlever.sql` efface les tables de la synchro, sans retour possible.
 
+## Inviter quelqu'un
+
+Les inscriptions d'Eurobase restent coupées (Auth > Settings > « Allow new signups »). Un code d'invitation ouvre un seul compte, une seule fois, pendant sept jours. Seule la personne inscrite dans `poul_gardiens` en crée, depuis « Mon compte ».
+
+À coller une fois dans la console, dans cet ordre :
+
+1. Database > SQL : tout `eurobase/4-invitations.sql`. Il désigne comme gardien le seul compte qui ne finit pas par `@example.com` ; s'il y en a plusieurs, il s'arrête sans rien changer.
+2. Functions > New Function, nom `inscription` : remplacer le contenu par `eurobase/inscription.js`, **décocher « Require JWT »**, puis « Save & Deploy ».
+
+- **Ce qui se passe** : l'appli envoie le code, l'adresse et le mot de passe déjà dérivé à la fonction `inscription`, qui appelle `poul_inscrire`. Le code est pris et la ligne du compte créée ensemble, ou rien. L'appli se connecte ensuite normalement.
+- **Le serveur ne garde que l'empreinte des codes.** Le texte d'un code en attente est dans l'espace perso chiffré de celui qui l'a créé.
+- **Réponse perdue en route** : recommencer avec le même code et le même mot de passe termine l'inscription.
+- **Point fragile** : `poul_inscrire` écrit dans la table `users` d'Eurobase, avec un mot de passe haché comme lui (bcrypt, 12 tours). Si Eurobase change cette table, les invitations s'arrêtent ; les comptes existants n'y perdent rien.
+- **Revenir en arrière** : supprimer la fonction `inscription` suffit, plus personne ne peut s'inscrire.
+- **Essais** : `node outils/essai-sql.mjs` joue les vrais textes sur un PostgreSQL embarqué, avec les rôles et les droits d'Eurobase recopiés de son code public.
+
 ## La copie quotidienne vers kDrive
 
 `dart run bin/installer_sauvegarde.dart` crée le compte de sauvegarde, fait coller son accès dans Eurobase, essaie une perte totale suivie d'une restauration (fausses données), puis installe la copie de chaque jour. Peut être relancé.

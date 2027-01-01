@@ -315,6 +315,153 @@ void main() {
       );
     });
 
+    group('invited', () {
+      late PoulAccount host;
+      late SignupCodes codes;
+
+      setUp(() async {
+        server.host = 'louis@example.com';
+        host = await louis();
+        codes = SignupCodes(host);
+        server.signupsOff = true;
+      });
+
+      Future<String> code() async {
+        await codes.create();
+        return (await codes.waiting()).first.text!;
+      }
+
+      Future<PoulAccount> newcomer(
+        String code, {
+        String email = 'zoe@example.com',
+      }) async {
+        final a = device();
+        await a.create(email: email, password: 'p', name: 'Zoé', code: code);
+        return a;
+      }
+
+      test('a code opens one account, once', () async {
+        final text = await code();
+        expect(
+          text,
+          matches(r'^([0-9A-HJKMNP-TV-Z]{4}-){2}[0-9A-HJKMNP-TV-Z]{4}$'),
+        );
+        final invited = (await codes.waiting()).single;
+        expect(invited.message, contains(text));
+        expect(invited.until, matches(r'^(1er|\d+) [a-zéû]+$'));
+        expect(await code(), isNot(text));
+        // However it was typed.
+        final zoe = await newcomer(
+          ' ${text.toLowerCase().replaceAll('-', ' ').replaceAll('0', 'o').replaceAll('1', 'l')}',
+        );
+        expect(zoe.name, 'Zoé');
+        expect(zoe.signedIn, isTrue);
+        await expectLater(
+          newcomer(text, email: 'tom@example.com'),
+          problem(AccountProblem.badCode),
+        );
+        expect(server.users.keys, ['louis@example.com', 'zoe@example.com']);
+        // Used, it is cleared away.
+        expect((await codes.waiting()).map((c) => c.text), isNot([text]));
+        expect(server.tables['poul_codes'], hasLength(1));
+      });
+
+      test('only one person may invite', () async {
+        expect(await codes.allowed(), isTrue);
+        final zoe = await newcomer(await code());
+        expect(await SignupCodes(zoe).allowed(), isFalse);
+        expect(await SignupCodes(zoe).waiting(), isEmpty);
+        await expectLater(
+          SignupCodes(zoe).create(),
+          throwsA(isA<EurobaseError>().having((e) => e.status, 'status', 403)),
+        );
+      });
+
+      test('cancelled or too old, it opens nothing', () async {
+        final cancelled = await code();
+        await codes.cancel((await codes.waiting()).single);
+        expect(await codes.waiting(), isEmpty);
+        expect(host.personal.all('code'), isEmpty);
+        final old = await code();
+        server.tables['poul_codes']!.values.single['expire_le'] = DateTime.now()
+            .subtract(const Duration(minutes: 1))
+            .toUtc()
+            .toIso8601String();
+        for (final text in [cancelled, old, 'AAAA-AAAA-AAAA', 'x']) {
+          await expectLater(newcomer(text), problem(AccountProblem.badCode));
+        }
+        expect(await codes.waiting(), isEmpty);
+        expect(server.tables['poul_codes'], isEmpty);
+        expect(server.users, hasLength(1));
+      });
+
+      test('an address already taken leaves the code good', () async {
+        final text = await code();
+        await expectLater(
+          newcomer(text, email: 'louis@example.com'),
+          problem(AccountProblem.emailTaken),
+        );
+        expect((await newcomer(text)).signedIn, isTrue);
+      });
+
+      test('answer lost on the way: trying again gets in', () async {
+        final text = await code();
+        server.answerLost = true;
+        await expectLater(newcomer(text), problem(AccountProblem.offline));
+        server.answerLost = false;
+        final zoe = await newcomer(text);
+        expect(zoe.name, 'Zoé');
+        expect(server.users, hasLength(2));
+      });
+
+      test('with a bad code, an existing account keeps its name', () async {
+        final again = device();
+        await again.create(
+          email: 'louis@example.com',
+          password: 'mot de passe',
+          name: 'Autre',
+          code: 'AAAA-AAAA-AAAA',
+        );
+        expect(again.name, 'Louis');
+      });
+
+      test('the server only knows the fingerprint of a code', () async {
+        final text = await code();
+        final kept = jsonEncode(server.tables);
+        expect(kept, isNot(contains(text)));
+        expect(kept, isNot(contains(text.replaceAll('-', ''))));
+        expect(kept, contains(fingerprint(text.replaceAll('-', ''))));
+      });
+
+      test('read again on another device of the same person', () async {
+        final text = await code();
+        await host.sendNow();
+        final tablet = device();
+        await tablet.signIn('louis@example.com', 'mot de passe');
+        expect((await SignupCodes(tablet).waiting()).single.text, text);
+      });
+
+      test('the server part is not there yet', () async {
+        server.tables
+          ..remove('poul_gardiens')
+          ..remove('poul_codes');
+        expect(await codes.allowed(), isFalse);
+        await expectLater(
+          newcomer('AAAA-AAAA-AAAA'),
+          problem(AccountProblem.signupsClosed),
+        );
+        await host.erase();
+        expect(host.signedIn, isFalse);
+      });
+
+      test('erased with the rest', () async {
+        final text = await code();
+        await host.erase();
+        expect(server.tables['poul_codes'], isEmpty);
+        await expectLater(newcomer(text), problem(AccountProblem.badCode));
+      });
+    });
+
     test('erased: nothing left on the server nor on the device', () async {
       final store = MemoryAccountStore();
       final a = await louis(store);

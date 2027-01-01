@@ -125,6 +125,14 @@ class Eurobase {
   Future<void> signUp(String email, String password) =>
       _enter('signup', {'email': email, 'password': password, 'locale': 'fr'});
 
+  /// Creates the account only: see eurobase/inscription.js. Refused when the
+  /// invitation [code] is not good; missing when the server has no such thing.
+  Future<void> signUpWith(String code, String email, String password) => _send(
+    'POST',
+    '/v1/functions/inscription',
+    body: {'code': code, 'email': email, 'password': password},
+  );
+
   Future<void> signIn(String email, String password) =>
       _enter('signin', {'email': email, 'password': password});
 

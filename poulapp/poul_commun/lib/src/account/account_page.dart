@@ -10,6 +10,7 @@ import '../family.dart';
 import '../theme/poul_theme.dart';
 import '../widgets/rows.dart';
 import '../widgets/flight.dart';
+import 'invite_page.dart';
 import 'workshop_page.dart';
 
 /// Rebuilds when somebody signs in or out, or when the profile changes.
@@ -341,6 +342,7 @@ class _SignedIn extends StatelessWidget {
             ),
           ),
         ),
+        InviteRow(account: account),
         _SyncRow(account: account),
         const SizedBox(height: 10),
         TextButton(
@@ -426,7 +428,8 @@ String? _checkEmail(String? text) =>
 
 class _CreateAccountPageState extends State<CreateAccountPage> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController(),
+  final _code = TextEditingController(),
+      _name = TextEditingController(),
       _mail = TextEditingController(),
       _password = TextEditingController();
   PoulpeLook _look = const PoulpeLook();
@@ -435,6 +438,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
 
   @override
   void dispose() {
+    _code.dispose();
     _name.dispose();
     _mail.dispose();
     _password.dispose();
@@ -443,6 +447,8 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
 
   Future<void> _create() async {
     if (_busy || !_form.currentState!.validate()) return;
+    // The keyboard would hide what goes wrong.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _busy = true;
       _problem = null;
@@ -454,6 +460,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
         password: _password.text,
         name: _name.text,
         look: _look.encode(),
+        code: _code.text,
       );
       TextInput.finishAutofillContext();
       if (!mounted) return;
@@ -504,6 +511,23 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
               ),
             ),
             const SizedBox(height: 8),
+            TextFormField(
+              controller: _code,
+              textCapitalization: TextCapitalization.characters,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              autofillHints: null,
+              decoration: const InputDecoration(
+                labelText: 'Code d’invitation',
+                helperText: 'Demande-le à Louis : trois groupes de quatre',
+                helperMaxLines: 2,
+              ),
+              validator: (text) => SignupCodes.complete(text ?? '')
+                  ? null
+                  : 'Douze lettres ou chiffres',
+            ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _name,
               textCapitalization: TextCapitalization.words,
@@ -579,6 +603,8 @@ class _SignInPageState extends State<SignInPage> {
 
   Future<void> _signIn() async {
     if (_busy || !_form.currentState!.validate()) return;
+    // The keyboard would hide what goes wrong.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _busy = true;
       _problem = null;

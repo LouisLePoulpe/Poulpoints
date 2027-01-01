@@ -7,9 +7,9 @@ import 'package:pointycastle/digests/sha256.dart';
 typedef Row = Map<String, dynamic>;
 
 /// Answers like Eurobase, as read in its public source code: same routes,
-/// codes, limits and live events, plus the rules of eurobase/1-tables.sql
-/// rewritten by hand. It checks our requests; only the real project can check
-/// the SQL itself.
+/// codes, limits and live events, plus the rules of eurobase/*.sql rewritten
+/// by hand. It checks our requests; the SQL itself is checked by
+/// outils/essai-sql.mjs and by the real project.
 class FakeEurobase {
   FakeEurobase._(this._server);
   final HttpServer _server;
@@ -22,6 +22,8 @@ class FakeEurobase {
       'poul_sonnettes',
       'poul_fichiers',
       'poul_sauveteurs',
+      'poul_gardiens',
+      'poul_codes',
     ])
       t: {},
   };
@@ -33,7 +35,11 @@ class FakeEurobase {
   /// Rules switched off on purpose, to see that the trial notices.
   final broken = <String>{};
   int tokenSeconds = 3600, tooMany = 0, signups = 0;
-  bool down = false, signupsOff = false;
+  bool down = false, signupsOff = false, answerLost = false;
+
+  /// The address of the one person who may invite, and a code that always
+  /// works, for trials.
+  String? host, trialCode;
 
   /// The storage: whose each file is, and its content.
   final files = <String, (String user, List<int> bytes)>{};
@@ -104,6 +110,37 @@ class FakeEurobase {
     };
   }
 
+  String _signUp(Row body) {
+    final id =
+        '00000000-0000-4000-8000-${(users.length + 1).toString().padLeft(12, '0')}';
+    users[body['email'] as String] = (id, body['password'] as String);
+    if (body['email'] == host) {
+      tables['poul_gardiens']?[id] = {'id': id, 'user_id': id};
+    }
+    return id;
+  }
+
+  /// eurobase/inscription.js, with poul_inscrire.
+  (int, Row) _signUpWith(Row body) {
+    final codes = tables['poul_codes'];
+    if (codes == null) return (404, {'error': 'function not found'});
+    final print = _hash(body['code'] as String);
+    final row = codes.values
+        .where((r) => r['empreinte'] == print && _opens(r))
+        .firstOrNull;
+    if (row == null && body['code'] != trialCode) {
+      return (403, {'error': 'invalid code'});
+    }
+    if (users.containsKey(body['email'])) return (409, {'error': 'x'});
+    row?['utilise_le'] = DateTime.now().toUtc().toIso8601String();
+    _signUp(body);
+    return (201, {'ok': true});
+  }
+
+  static bool _opens(Row r) =>
+      r['utilise_le'] == null &&
+      DateTime.parse(r['expire_le'] as String).isAfter(DateTime.now());
+
   String? _user(String? token) {
     final a = _access[token];
     return a == null || a.$2.isBefore(DateTime.now()) ? null : a.$1;
@@ -151,10 +188,7 @@ class FakeEurobase {
           if (++signups > 8) return say(429, {'error': 'rate limit'});
           if (signupsOff) return say(403, {'error': 'signups disabled'});
           if (users.containsKey(body['email'])) return say(409, {'error': 'x'});
-          final id =
-              '00000000-0000-4000-8000-${(users.length + 1).toString().padLeft(12, '0')}';
-          users[body['email'] as String] = (id, body['password'] as String);
-          return say(201, _session(id));
+          return say(201, _session(_signUp(body)));
         case 'signin':
           if (++signups > 8) return say(429, {'error': 'rate limit'});
           final u = users[body['email']];
@@ -175,6 +209,14 @@ class FakeEurobase {
     if (tooMany > 0) {
       tooMany--;
       return say(429, {'error': 'rate limit'});
+    }
+    if (q.uri.path == '/v1/functions/inscription') {
+      final (code, answer) = _signUpWith(body);
+      if (answerLost)
+        return q.response
+            .detachSocket(writeHeaders: false)
+            .then((s) => s.destroy());
+      return say(code, answer);
     }
     final auth = q.headers.value('authorization');
     final me = _user(auth?.replaceFirst('Bearer ', ''));
@@ -206,8 +248,9 @@ class FakeEurobase {
           }
         }
         if (p['order'] case [final o]) {
-          final c = o.split('.').first;
+          final [c, ...way] = o.split('.');
           l.sort((a, b) => '${a[c]}'.compareTo('${b[c]}'));
+          if (way.contains('desc')) l = l.reversed.toList();
         } else {
           l.shuffle(); // No order asked: none promised.
         }
@@ -223,10 +266,10 @@ class FakeEurobase {
       case 'POST':
         final now = DateTime.now().toUtc().toIso8601String();
         final r = <String, dynamic>{
-          if (t == 'poul_invitations') ...{
+          if (const {'poul_invitations', 'poul_codes'}.contains(t)) ...{
             'id': 'inv${_count++}',
             'expire_le': DateTime.now()
-                .add(const Duration(days: 1))
+                .add(Duration(days: t == 'poul_codes' ? 7 : 1))
                 .toUtc()
                 .toIso8601String(),
           },
@@ -367,7 +410,7 @@ class FakeEurobase {
                   r['expire_le'] as String,
                 ).isAfter(DateTime.now())),
       'poul_membres' => mine || _owns(r['espace_id'], me),
-      'poul_sauveteurs' => mine,
+      'poul_sauveteurs' || 'poul_gardiens' || 'poul_codes' => mine,
       'poul_fichiers' =>
         _member(r['espace_id'], me) ||
             tables['poul_sauveteurs']!.containsKey(me),
@@ -381,7 +424,9 @@ class FakeEurobase {
     final s = r['espace_id'];
     return switch (t) {
       'poul_espaces' => true,
-      'poul_sauveteurs' => false,
+      'poul_sauveteurs' || 'poul_gardiens' => false,
+      'poul_codes' =>
+        r['utilise_le'] == null && tables['poul_gardiens']!.containsKey(me),
       'poul_invitations' => _owns(s, me),
       'poul_membres' =>
         _owns(s, me) ||
