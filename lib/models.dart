@@ -32,9 +32,11 @@ class Task {
     DateTime? occurrenceAnchor,
     DateTime? snoozedUntil,
     this.attachmentCycle = 0,
+    Iterable<String> doneDates = const [],
   }) : dueDate = asWallOrNull(dueDate),
        occurrenceAnchor = asWallOrNull(occurrenceAnchor),
-       snoozedUntil = asWallOrNull(snoozedUntil);
+       snoozedUntil = asWallOrNull(snoozedUntil),
+       doneDates = _past(doneDates, dueDate);
 
   final String id;
   final String title;
@@ -55,6 +57,19 @@ class Task {
   final DateTime? occurrenceAnchor;
   final DateTime? snoozedUntil;
   final int attachmentCycle;
+
+  /// When a repeated task was done, as [doneDateText] writes it: its own date
+  /// moves on each time. The day it is now due on is never among them.
+  final List<String> doneDates;
+
+  static List<String> _past(Iterable<String> dates, DateTime? due) {
+    final today = due == null ? null : doneDateText(due, hasTime: false);
+    return {
+      for (final d in dates)
+        if (today == null || !d.startsWith(today)) d,
+    }.toList()..sort();
+  }
+
   List<int> get reminders =>
       (reminderOffsets ??
               (reminderMinutes == null ? <int>[] : [reminderMinutes!]))
@@ -82,11 +97,13 @@ class Task {
     DateTime? snoozedUntil,
     bool clearSnooze = false,
     int? attachmentCycle,
+    List<String>? doneDates,
     String? notes,
     List<Subtask>? subtasks,
   }) => Task(
     id: id,
     attachmentCycle: attachmentCycle ?? this.attachmentCycle,
+    doneDates: doneDates ?? this.doneDates,
     title: title ?? this.title,
     list: list ?? this.list,
     done: done ?? this.done,
@@ -120,6 +137,7 @@ class Task {
   Map<String, dynamic> toJson() => {
     'id': id,
     if (attachmentCycle > 0) 'attachmentCycle': attachmentCycle,
+    if (doneDates.isNotEmpty) 'doneDates': doneDates,
     'title': title,
     'list': list,
     'done': done,
@@ -142,6 +160,7 @@ class Task {
 
   factory Task.fromJson(Map<String, dynamic> data) => Task(
     attachmentCycle: (data['attachmentCycle'] as num?)?.toInt() ?? 0,
+    doneDates: (data['doneDates'] as List?)?.cast<String>() ?? const [],
     reminderMinutes: data['reminderMinutes'] as int?,
     reminderOffsets: (data['reminderOffsets'] as List?)?.cast<int>(),
     tags: (data['tags'] as List?)?.cast<String>() ?? const [],

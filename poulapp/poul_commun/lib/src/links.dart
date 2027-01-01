@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:poul_synchro/account.dart';
@@ -60,11 +61,13 @@ class FamilyLink {
   int get hashCode =>
       Object.hash(app, id, title, at, hasTime, minutes, done, cancelled);
 
+  String get _at => at.toIso8601String().substring(0, hasTime ? 16 : 10);
+
   /// Without a title, the versions that do not know « off » show nothing.
   Map<String, Object?> get _fields => {
     'title': cancelled ? null : title,
     'off': cancelled ? true : null,
-    'at': at.toIso8601String().substring(0, hasTime ? 16 : 10),
+    'at': _at,
     'min': minutes,
     'done': done,
   };
@@ -91,6 +94,10 @@ class FamilyLink {
 extension FamilyLinks on PoulAccount {
   static const _type = 'link', _tidied = 'link-tidied';
 
+  /// What is done and behind: one record a month, one field for each thing,
+  /// `[title, when, when…]`. Years of it stay light.
+  static const _past = 'link-past';
+
   static int _when(Map<String, Object?>? link) => switch (link?['set']) {
     final int at => at,
     _ => 0,
@@ -108,7 +115,15 @@ extension FamilyLinks on PoulAccount {
   /// [scope]: whose data this is. All the devices with the same scope have
   /// the same data, so each may take away what another one put there. Null:
   /// the data of this device alone.
-  void publishLinks(PoulApp app, Iterable<FamilyLink> links, {String? scope}) {
+  ///
+  /// [past]: the history, done things that nothing will change any more. The
+  /// same one may be there several times, on other days.
+  void publishLinks(
+    PoulApp app,
+    Iterable<FamilyLink> links, {
+    String? scope,
+    Iterable<FamilyLink> past = const [],
+  }) {
     final alone = '${app.name}|${personal.device}|';
     final prefix = scope == null ? alone : '${app.name}|$scope|';
     final wanted = {for (final l in links) '$prefix${l.id}': l._fields};
@@ -134,7 +149,8 @@ extension FamilyLinks on PoulAccount {
       return there != null &&
           fields.entries.every((f) => there[f.key] == f.value);
     });
-    if (gone.isEmpty && wanted.isEmpty && !tidy) return;
+    final months = _monthsToWrite(prefix, past);
+    if (gone.isEmpty && wanted.isEmpty && months.isEmpty && !tidy) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     edit((p) {
       for (final id in gone) {
@@ -147,12 +163,38 @@ extension FamilyLinks on PoulAccount {
           'set': max(now, (last[_thing(id)] ?? 0) + 1),
         }),
       );
+      months.forEach((id, fields) => p.put(_past, id, fields));
       if (tidy) p.put(_tidied, app.name, {'v': 1});
     });
   }
 
-  /// What the other apps published, in no particular order. When several
-  /// installations announce the same thing, the last one to speak is right.
+  /// The months of the history that are no longer as they were sent.
+  Map<String, Map<String, Object?>> _monthsToWrite(
+    String prefix,
+    Iterable<FamilyLink> past,
+  ) {
+    final months = <String, Map<String, Object?>>{};
+    for (final l in past.toList()..sort((a, b) => a._at.compareTo(b._at))) {
+      final month = months['$prefix${l._at.substring(0, 7)}'] ??= {};
+      ((month[l.id] ??= <Object?>[l.title]) as List<Object?>).add(l._at);
+    }
+    for (final MapEntry(key: id, value: there) in personal.all(_past).entries) {
+      if (!id.startsWith(prefix)) continue;
+      final month = months[id] ??= {};
+      for (final MapEntry(:key, :value) in there.entries) {
+        if (!month.containsKey(key)) {
+          month[key] = null;
+        } else if (jsonEncode(month[key]) == jsonEncode(value)) {
+          month.remove(key);
+        }
+      }
+    }
+    return months..removeWhere((_, fields) => fields.isEmpty);
+  }
+
+  /// What the other apps published, their history with it, in no particular
+  /// order. When several installations announce the same thing, the last one
+  /// to speak is right.
   List<FamilyLink> links({PoulApp? except}) {
     if (!signedIn) return const [];
     final apps = PoulApp.values.asNameMap();
@@ -170,6 +212,19 @@ extension FamilyLinks on PoulAccount {
           if (FamilyLink._read(app, id, fields) case final link?
               when !link.cancelled)
             link,
+      ...{
+        for (final MapEntry(key: id, value: month)
+            in personal.all(_past).entries)
+          if (apps[id.split('|').first] case final app? when app != except)
+            for (final MapEntry(key: id, :value) in month.entries)
+              if (value case [final String title, ...final days])
+                for (final at in days)
+                  ?FamilyLink._read(app, id, {
+                    'title': title,
+                    'at': at,
+                    'done': true,
+                  }),
+      },
     ];
   }
 }

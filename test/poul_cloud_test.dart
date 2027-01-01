@@ -245,6 +245,69 @@ void main() {
     }
   });
 
+  test('done on one device, noted on the other: the days done stay', () async {
+    final (a, b) = await pair();
+    await a.put(full('t', 'Garage'));
+    await a.sync();
+    await a.put(completeTask(a.task('t'), true));
+    await a.sync();
+    await b.sync();
+    expect(b.task('t').doneDates, ['2026-11-03T09:30']);
+
+    // Ticked on both before they met: done once, and nobody is asked.
+    await a.put(completeTask(a.task('t'), true));
+    await b.put(completeTask(b.task('t'), true));
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (final d in [a, b]) {
+      expect(d.task('t').doneDates, ['2026-11-03T09:30', '2026-11-10T09:30']);
+      expect(d.task('t').dueDate, DateTime.utc(2026, 11, 17, 9, 30));
+    }
+
+    // The version before this one changes the task without knowing of them.
+    await a.account.exchangeOwn(PoulCloud.app);
+    final known = Map<String, dynamic>.from(a.task('t').toJson())
+      ..remove('doneDates')
+      ..['notes'] = 'Carnet';
+    a.account.editOwn(
+      PoulCloud.app,
+      (own) => own.put('task', 't', {'notes': known['notes']}),
+    );
+    await a.account.exchangeOwn(PoulCloud.app);
+    await b.sync();
+    expect(b.task('t').notes, 'Carnet');
+    expect(b.task('t').doneDates, hasLength(2));
+
+    // The day given back is no longer done, anywhere.
+    await b.put(b.task('t').copyWith(dueDate: DateTime(2026, 11, 3, 9)));
+    await b.sync();
+    await b.put(b.task('t').copyWith(dueDate: DateTime(2026, 11, 10, 9)));
+    await b.sync();
+    await a.sync();
+    expect(a.task('t').doneDates, isEmpty);
+    await b.sync();
+    expect(b.task('t').doneDates, isEmpty);
+  });
+
+  test('the days done are joined, not chosen between', () {
+    final base = {...full('t', 'Garage').toJson()};
+    Task joined(List<String> was, List<String> here, List<String> there) =>
+        PoulCloud.merge(
+          {...base, 'doneDates': was},
+          {...base, 'doneDates': here},
+          {...base, 'doneDates': there},
+        )!;
+    expect(
+      joined(['2026-10-01', '2026-10-08'], ['2026-10-08', '2026-10-15'], [
+        '2026-10-01',
+        '2026-10-08',
+        '2026-10-22',
+      ]).doneDates,
+      ['2026-10-08', '2026-10-15', '2026-10-22'],
+    );
+  });
+
   test('the same thing changed twice: the person chooses', () async {
     final (a, b) = await pair();
     await a.put(full('t', 'Garage'));

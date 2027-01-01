@@ -47,7 +47,7 @@ final class PoulInstaller {
         /** From 0 to 1; 1 when Android has the file and asks the person. */
         void progress(double done);
 
-        /** Null once installed, otherwise network, damaged, refused, incompatible or failed. */
+        /** Null once installed, otherwise network, damaged, refused, blocked, incompatible or failed. */
         void end(String problem);
     }
 
@@ -184,7 +184,12 @@ final class PoulInstaller {
                     }).start();
                     return;
                 }
+                // Play Protect and the like say « aborted » too, as if the person had.
+                String why = answer.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                boolean blocked = status == PackageInstaller.STATUS_FAILURE_BLOCKED
+                    || status == PackageInstaller.STATUS_FAILURE_ABORTED && why != null && why.contains("VERIFICATION");
                 follow.end(status == PackageInstaller.STATUS_SUCCESS ? null
+                    : blocked ? "blocked"
                     : status == PackageInstaller.STATUS_FAILURE_ABORTED ? "refused"
                     : status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ? "incompatible" : "failed");
             }

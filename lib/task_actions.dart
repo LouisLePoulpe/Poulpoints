@@ -46,6 +46,12 @@ Task completeTask(Task task, bool done) {
   }
   return task.copyWith(
     done: false,
+    // The day it was planned for, where the calendar showed it.
+    doneDates: [
+      ...task.doneDates,
+      if (task.dueDate case final due?)
+        doneDateText(due, hasTime: task.hasDueTime),
+    ],
     attachmentCycle: task.attachmentCycle + 1,
     clearOccurrenceAnchor: true,
     clearSnooze: true,
@@ -55,6 +61,10 @@ Task completeTask(Task task, bool done) {
     ],
   );
 }
+
+/// The next occurrence, without a trace: this one was not done.
+Task skipOccurrence(Task task) =>
+    completeTask(task, true).copyWith(doneDates: task.doneDates);
 
 // Only this occurrence moves; the original date anchors the following one.
 Task moveOccurrence(Task task, DateTime date) => task.copyWith(

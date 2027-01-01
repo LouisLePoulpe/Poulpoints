@@ -142,6 +142,7 @@ class _TaskEditorState extends State<TaskEditor> {
             widget.existing?.id ??
             DateTime.now().microsecondsSinceEpoch.toString(),
         attachmentCycle: widget.existing?.attachmentCycle ?? 0,
+        doneDates: widget.existing?.doneDates ?? const [],
         title: title.text.trim(),
         list: list,
         done: widget.existing?.done ?? false,

@@ -5,9 +5,61 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:poulpoints/wall_time.dart';
 import 'package:poulpoints/recurrence.dart';
 import 'package:poulpoints/main.dart';
-import 'package:poulpoints/task_editor.dart';
+import 'package:poulpoints/task_actions.dart';
+import 'package:poulpoints/task_editor.dart' hide completeTask;
 
 void main() {
+  group('the days a repeated task was done', () {
+    final daily = Task(
+      id: 'm',
+      title: 'Méditer',
+      list: 'Personnel',
+      recurrence: 'daily',
+      dueDate: DateTime(2026, 12, 30, 7),
+      hasDueTime: true,
+    );
+
+    test('kept each time, with their hour', () {
+      final task = completeTask(completeTask(daily, true), true);
+      expect(task.dueDate, DateTime.utc(2027, 1, 1, 7));
+      expect(task.doneDates, ['2026-12-30T07:00', '2026-12-31T07:00']);
+      expect(completeTask(daily.copyWith(hasDueTime: false), true).doneDates, [
+        '2026-12-30',
+      ]);
+      // Changed, saved, read again: still there.
+      final saved = jsonDecode(jsonEncode(task.copyWith(title: 'x').toJson()));
+      expect(Task.fromJson(saved as Map<String, dynamic>).doneDates, [
+        '2026-12-30T07:00',
+        '2026-12-31T07:00',
+      ]);
+      expect(daily.toJson(), isNot(contains('doneDates')));
+    });
+
+    test('passed over: no trace', () {
+      final task = skipOccurrence(completeTask(daily, true));
+      expect(task.dueDate, DateTime.utc(2027, 1, 1, 7));
+      expect(task.doneDates, ['2026-12-30T07:00']);
+    });
+
+    test('done on the day it was moved to', () {
+      final moved = moveOccurrence(daily, DateTime(2027, 1, 2, 8));
+      expect(completeTask(moved, true).doneDates, ['2027-01-02T08:00']);
+    });
+
+    test('ticked by mistake, its day given back: not done any more', () {
+      final task = completeTask(
+        daily,
+        true,
+      ).copyWith(dueDate: DateTime(2026, 12, 30, 18));
+      expect(task.doneDates, isEmpty);
+      expect(completeTask(task, true).doneDates, ['2026-12-30T18:00']);
+    });
+
+    test('a task done once has its own date', () {
+      final once = daily.copyWith(recurrence: 'none');
+      expect(completeTask(once, true).doneDates, isEmpty);
+    });
+  });
   test('Every two days across year boundary preserves time', () {
     expect(
       const RecurrenceRule(interval: 2).next(DateTime(2026, 12, 31, 17, 45)),

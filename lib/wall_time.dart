@@ -45,6 +45,10 @@ String wallToIso(DateTime wall) {
   return text.endsWith('Z') ? text.substring(0, text.length - 1) : text;
 }
 
+/// Le jour, et l'heure si elle compte : « 2026-12-30 », « 2026-12-30T09:00 ».
+String doneDateText(DateTime wall, {required bool hasTime}) =>
+    wallToIso(wall).substring(0, hasTime ? 16 : 10);
+
 /// La même heure murale en DateTime local (pour les sélecteurs de date et les
 /// calculs d'instants), dans le fuseau actuel de l'appareil.
 DateTime wallToLocal(DateTime wall) {

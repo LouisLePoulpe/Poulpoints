@@ -500,6 +500,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(StoreProblem.refused.message), findsOneWidget);
       expect(find.text('Mettre à jour'), findsOneWidget);
+
+      // The phone said no, not the person.
+      install = (_) => tell('end', 'blocked');
+      await tester.tap(find.text('Mettre à jour'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Play Protect'), findsOneWidget);
     });
 
     testWidgets('nothing without an account, without Internet, or up to date', (

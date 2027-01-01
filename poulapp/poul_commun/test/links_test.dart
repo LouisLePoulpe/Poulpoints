@@ -174,4 +174,70 @@ void main() {
     await plan.signOut();
     expect(plan.links(), isEmpty);
   });
+
+  group('history', () {
+    FamilyLink done(String id, DateTime at, {bool hasTime = false}) =>
+        FamilyLink(
+          app: PoulApp.points,
+          id: id,
+          title: 'Tâche $id',
+          at: at,
+          hasTime: hasTime,
+          done: true,
+        );
+    void publish(List<FamilyLink> past) => points.publishLinks(
+      PoulApp.points,
+      [task('a')],
+      scope: 'compte',
+      past: past,
+    );
+
+    test('the same thing on several days, over several months', () async {
+      final past = [
+        done('b', DateTime(2026, 12, 2), hasTime: false),
+        done('b', DateTime(2026, 12, 1, 9), hasTime: true),
+        done('b', DateTime(2026, 11, 30)),
+        done('c', DateTime(2024, 2, 29)),
+      ];
+      publish(past);
+      expect((await seen()).toSet(), {task('a'), ...past});
+      // The same again: nothing to send, whatever the order.
+      publish(past.reversed.toList());
+      expect(points.personal.hasUnsent, isFalse);
+      // One more, one less.
+      publish([...past.take(3), done('d', DateTime(2026, 12, 3))]);
+      expect((await seen()).map((l) => (l.id, l.at.day)).toSet(), {
+        ('a', 30),
+        ('b', 2),
+        ('b', 1),
+        ('b', 30),
+        ('d', 3),
+      });
+      publish([done('c', DateTime(2024, 2, 29))]);
+      expect((await seen()).map((l) => l.id), ['a', 'c']);
+    });
+
+    test('a version that knows nothing of it leaves it alone', () async {
+      publish([done('b', DateTime(2026, 11, 30))]);
+      await seen();
+      // Another scope, as that of a kitchen; and no history to tell.
+      plan.publishLinks(PoulApp.pitance, const [], scope: 'cuisine');
+      expect((await seen()).map((l) => l.id), ['a', 'b']);
+      expect(points.links(except: PoulApp.points), isEmpty);
+    });
+
+    test('years of it stay light', () async {
+      // Ten things every day for three years.
+      publish([
+        for (var day = 0; day < 3 * 365; day++)
+          for (var n = 0; n < 10; n++) done('$n', DateTime(2024, 1, 1 + day)),
+      ]);
+      // On each device, once sent: about twenty bytes for each thing done.
+      await seen();
+      expect(points.personal.encode().length, lessThan(250000));
+      final watch = Stopwatch()..start();
+      expect(points.links(), hasLength(3 * 365 * 10 + 1));
+      expect(watch.elapsedMilliseconds, lessThan(500));
+    });
+  });
 }

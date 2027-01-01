@@ -331,7 +331,13 @@ class PoulCloud implements TaskCloud {
     };
     return {
       // What is no longer in the task must go from the space too.
-      for (final key in const ['tags', 'notes', 'location', 'subtasks'])
+      for (final key in const [
+        'tags',
+        'notes',
+        'location',
+        'subtasks',
+        'doneDates',
+      ])
         key: null,
       for (final MapEntry(:key, :value) in task.entries)
         if (key != 'id' && !_together.contains(key)) key: value,
@@ -429,6 +435,14 @@ class PoulCloud implements TaskCloud {
       if (key == 'updatedAt') {
         final x = here[key] as int? ?? 0, y = there[key] as int? ?? 0;
         merged[key] = x > y ? x : y;
+      } else if (key == 'doneDates') {
+        // Each may have done another one: nothing of it is lost.
+        Set<Object?> days(Object? of) => {...?(of as List?)};
+        final was = days(from[key]), x = days(a[key]), y = days(b[key]);
+        merged[key] = [
+          for (final day in x.union(y))
+            if (!was.contains(day) || (x.contains(day) && y.contains(day))) day,
+        ];
       } else if (same(a[key], b[key]) || same(b[key], from[key])) {
         merged[key] = a[key];
       } else if (same(a[key], from[key])) {

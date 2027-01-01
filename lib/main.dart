@@ -16,7 +16,12 @@ import 'cloud/task_cloud.dart';
 import 'task_editor.dart';
 import 'task_sections.dart';
 import 'task_actions.dart'
-    show cleanSubtaskTitle, moveOccurrence, moveSubtask, renameSubtask;
+    show
+        cleanSubtaskTitle,
+        moveOccurrence,
+        moveSubtask,
+        renameSubtask,
+        skipOccurrence;
 import 'models.dart';
 import 'deadline_status.dart';
 import 'app_metadata.dart';
@@ -1682,7 +1687,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
               if (task.recurrence != 'none') ...[
                 TextButton(
                   onPressed: () {
-                    _change(completeTask(task, true));
+                    _change(skipOccurrence(task));
                     refresh?.call();
                   },
                   child: const Text('Ignorer cette occurrence'),

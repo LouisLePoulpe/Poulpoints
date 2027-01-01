@@ -42,4 +42,60 @@ void main() {
       ('e', 'En retard', DateTime.utc(2026, 11, 20), false, false),
     ]);
   });
+
+  test('the history: older ones, and each time of a repeated one', () {
+    final tasks = [
+      Task(
+        id: 'd',
+        title: 'Vieille',
+        list: 'Personnel',
+        done: true,
+        dueDate: DateTime(2024, 11, 20),
+      ),
+      Task(
+        id: 'r',
+        title: 'Méditer',
+        list: 'Personnel',
+        recurrence: 'daily',
+        dueDate: DateTime(2026, 12, 31, 7),
+        hasDueTime: true,
+        doneDates: const ['2026-12-30T07:00', '2025-12-29'],
+      ),
+      Task(id: 'x', title: 'Sans date', list: 'Personnel', done: true),
+    ];
+    final now = DateTime(2026, 12, 30, 9);
+    expect(
+      pastLinksOf(
+        tasks,
+        now,
+      ).map((l) => (l.id, l.title, l.at, l.hasTime, l.done)),
+      [
+        ('d', 'Vieille', DateTime.utc(2024, 11, 20), false, true),
+        ('r', 'Méditer', DateTime.utc(2025, 12, 29), false, true),
+        ('r', 'Méditer', DateTime.utc(2026, 12, 30, 7), true, true),
+      ],
+    );
+    expect(familyLinksOf(tasks, now).single.at, DateTime.utc(2026, 12, 31, 7));
+  });
+
+  test('finished: always in one list, never in both', () {
+    for (var day = 1; day <= 31; day++) {
+      final task = Task(
+        id: 'a',
+        title: 'a',
+        list: 'Maison',
+        done: true,
+        dueDate: DateTime(2026, 12, day),
+      );
+      final now = DateTime(2026, 12, 30, 9);
+      expect(
+        [
+          ...familyLinksOf([task], now),
+          ...pastLinksOf([task], now),
+        ],
+        hasLength(1),
+        reason: '$day',
+      );
+    }
+  });
 }

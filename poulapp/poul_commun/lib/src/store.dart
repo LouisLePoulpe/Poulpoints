@@ -59,6 +59,10 @@ enum StoreProblem {
   network('Pas de connexion : réessaie plus tard.'),
   damaged('Le fichier reçu n’est pas le bon : rien n’a été installé.'),
   refused('Installation annulée.'),
+  blocked(
+    'Ton téléphone a bloqué l’installation : regarde du côté de Play Protect '
+    'ou, sur un Samsung, de « Blocage auto » dans les réglages de sécurité.',
+  ),
   incompatible('Cette version ne va pas sur cet appareil.'),
   failed('L’installation n’a pas marché. Réessaie plus tard.');
 
