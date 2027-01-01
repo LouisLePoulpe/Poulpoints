@@ -98,6 +98,9 @@ class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
   /// Titles begin at the same place in every app, whatever its name.
   static const _brandWidth = 248.0;
 
+  /// Room for the name on a phone: under it, half its size.
+  static const _nameFrom = 70.0;
+
   @override
   Size get preferredSize => Size.fromHeight(
     (compact ? 6 + _compactHeight : 8 + 52 + 4 + max(48, _titleHeight)) +
@@ -218,10 +221,20 @@ class PoulHeader extends StatelessWidget implements PreferredSizeWidget {
                             _FamilyButton(app: app, onTap: onFamily),
                             const SizedBox(width: 4),
                             Expanded(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: AlignmentDirectional.centerStart,
-                                child: PoulName(app, color: c.headerInk),
+                              child: LayoutBuilder(
+                                // Too small to read: the octopus is enough.
+                                builder: (context, space) =>
+                                    space.maxWidth < _nameFrom
+                                    ? const SizedBox.shrink()
+                                    : FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment:
+                                            AlignmentDirectional.centerStart,
+                                        child: PoulName(
+                                          app,
+                                          color: c.headerInk,
+                                        ),
+                                      ),
                               ),
                             ),
                             ...buttons,

@@ -50,6 +50,30 @@ void main() {
     );
   });
 
+  testWidgets('narrow phone: the name is legible or absent', (tester) async {
+    tester.view.physicalSize = const Size(360, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (var icons = 0; icons <= 4; icons++) {
+      await title(
+        tester,
+        PoulHeader(
+          app: PoulApp.pitance,
+          title: 'Titre',
+          onAccount: () {},
+          actions: [
+            for (var i = 0; i < icons; i++)
+              IconButton(onPressed: () {}, icon: const Icon(Icons.search)),
+          ],
+        ),
+      );
+      expect(tester.takeException(), isNull, reason: '$icons');
+      final name = find.byType(PoulName);
+      expect(name, icons < 4 ? findsOneWidget : findsNothing, reason: '$icons');
+      if (icons < 4) expect(tester.getRect(name).width, greaterThan(70));
+    }
+  });
+
   testWidgets('wide header: big letters fit', (tester) async {
     tester.view.physicalSize = const Size(960, 600);
     tester.view.devicePixelRatio = 1;

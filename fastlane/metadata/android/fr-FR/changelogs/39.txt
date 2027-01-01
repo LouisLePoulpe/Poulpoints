@@ -1,0 +1,1 @@
+Une tâche terminée reste visible dans l’agenda de PoulPlan, le jour où elle a été faite.
