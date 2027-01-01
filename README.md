@@ -12,6 +12,10 @@ Tâches et sous-tâches, catégories, priorités, échéances datées et horaire
 
 La suppression d’une catégorie transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
 
+## Version 0.13.2
+
+Sur PC, le logo s’affiche dans la barre des tâches : l’installateur laissait le bureau suivre un vieil index des icônes. Rien d’autre ne change. Application Android : versionCode 38
+
 ## Version 0.13.1
 
 Sur PC, « Continuer avec le compte de… » reprend le compte déjà ouvert dans une autre appli de la famille, comme sur Android : l’appli demande l’accord en montrant l’adresse du compte. Rien d’autre ne change. Application Android : versionCode 37.

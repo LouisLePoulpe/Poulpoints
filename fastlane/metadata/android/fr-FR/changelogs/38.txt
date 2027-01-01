@@ -1,0 +1,1 @@
+Sur PC, le logo s’affiche dans la barre des tâches. Rien ne change sur Android.
