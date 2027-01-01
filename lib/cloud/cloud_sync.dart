@@ -43,6 +43,7 @@ class CloudBaseline {
     required this.tasks,
     required this.projects,
     this.projectColors = const {},
+    this.projectParents = const {},
     this.categories = const {},
   });
   final String identity;
@@ -52,6 +53,9 @@ class CloudBaseline {
   /// The colours at the last exchange. Only a PoulApp account carries them.
   final Map<String, int> projectColors;
 
+  /// The sub-categories at the last exchange, as for the colours.
+  final Map<String, String> projectParents;
+
   /// The name of each category at the last exchange, by its number in the
   /// common list of the family. Only a PoulApp account has one.
   final Map<String, String> categories;
@@ -60,6 +64,7 @@ class CloudBaseline {
     'tasks': tasks.map((k, v) => MapEntry(k, v.toJson())),
     'projects': projects.map((k, v) => MapEntry(k, v.toJson())),
     if (projectColors.isNotEmpty) 'projectColors': projectColors,
+    if (projectParents.isNotEmpty) 'projectParents': projectParents,
     if (categories.isNotEmpty) 'categories': categories,
   };
   factory CloudBaseline.fromJson(Map<String, dynamic> data) {
@@ -76,6 +81,9 @@ class CloudBaseline {
       projects: read('projects'),
       projectColors: Map<String, int>.from(
         data['projectColors'] as Map? ?? const {},
+      ),
+      projectParents: Map<String, String>.from(
+        data['projectParents'] as Map? ?? const {},
       ),
       categories: Map<String, String>.from(
         data['categories'] as Map? ?? const {},
@@ -398,6 +406,7 @@ class CloudSync {
       'projects': localProjects.toList(),
       'deleted': localDeleted,
       'projectColors': local.projectColors,
+      'projectParents': local.projectParents,
       'formerNames': local.formerNames,
     });
     for (final project in candidate.projects) {
@@ -636,22 +645,28 @@ TaskSnapshot rebaseLocalEdits(
   projects.removeAll(
     started.projects.where((p) => !current.projects.contains(p)),
   );
-  final colors = {...synchronized.projectColors};
-  for (final project in current.projects) {
-    final color = current.projectColors[project];
-    if (color == started.projectColors[project]) continue;
-    if (color == null) {
-      colors.remove(project);
-    } else {
-      colors[project] = color;
+  // What was chosen here meanwhile, over what the exchange brought.
+  Map<String, T> chosen<T>(Map<String, T> Function(TaskSnapshot) of) {
+    final result = {...of(synchronized)};
+    for (final project in current.projects) {
+      final here = of(current)[project];
+      if (here == of(started)[project]) continue;
+      if (here == null) {
+        result.remove(project);
+      } else {
+        result[project] = here;
+      }
     }
+    return result;
   }
+
   final result = TaskSnapshot.fromJson({
     'schemaVersion': 3,
     'tasks': merged.values.map((t) => t.toJson()).toList(),
     'projects': projects.toList(),
     'deleted': deleted,
-    'projectColors': colors,
+    'projectColors': chosen((s) => s.projectColors),
+    'projectParents': chosen((s) => s.projectParents),
     // Renamed here meanwhile, or by the exchange.
     'formerNames': {...current.formerNames, ...synchronized.formerNames},
   });

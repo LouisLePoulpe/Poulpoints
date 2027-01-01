@@ -173,7 +173,11 @@ class PoulStore {
         return readCatalogue(utf8.decode(answer.bodyBytes), here);
       }
       final own = await channel.invokeMethod<String>('own') ?? '';
-      return readCatalogue(utf8.decode(answer.bodyBytes), here, own: own);
+      final text = utf8.decode(answer.bodyBytes);
+      final offers = readCatalogue(text, here, own: own);
+      // PoulPause has no Internet: it reads it here.
+      await channel.invokeMethod<void>('keep', text);
+      return offers;
     } on Exception {
       return null;
     } finally {

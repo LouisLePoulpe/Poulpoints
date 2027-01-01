@@ -15,11 +15,15 @@ class TaskSnapshot {
     required List<String> projects,
     required Map<String, int> deleted,
     Map<String, int> projectColors = const {},
+    Map<String, String> projectParents = const {},
     Map<String, String> formerNames = const {},
   }) : tasks = List.unmodifiable(tasks),
        projects = List.unmodifiable(projects),
        deleted = Map.unmodifiable(deleted),
        projectColors = Map.unmodifiable(projectColors),
+       projectParents = Map.unmodifiable(
+         settledParents(projects, projectParents),
+       ),
        formerNames = Map.unmodifiable(formerNames);
   final List<Task> tasks;
   final List<String> projects;
@@ -27,6 +31,22 @@ class TaskSnapshot {
 
   /// The colours chosen by the person, as ARGB; the others follow the name.
   final Map<String, int> projectColors;
+
+  /// The sub-categories, and the category each one is in.
+  final Map<String, String> projectParents;
+
+  /// Only what holds: one level, between categories that exist.
+  static Map<String, String> settledParents(
+    Iterable<String> projects,
+    Map<String, String> parents,
+  ) => {
+    for (final MapEntry(key: name, value: parent) in parents.entries)
+      if (name != parent &&
+          projects.contains(name) &&
+          projects.contains(parent) &&
+          !parents.containsKey(parent))
+        name: parent,
+  };
 
   /// Categories renamed since: their old name, and the one they have now. For
   /// what still knows the old one: a widget, an editor left open, the common
@@ -37,18 +57,21 @@ class TaskSnapshot {
     List<Task>? tasks,
     List<String>? projects,
     Map<String, int>? projectColors,
+    Map<String, String>? projectParents,
     Map<String, String>? formerNames,
   }) => TaskSnapshot(
     tasks: tasks ?? this.tasks,
     projects: projects ?? this.projects,
     deleted: deleted,
     projectColors: projectColors ?? this.projectColors,
+    projectParents: projectParents ?? this.projectParents,
     formerNames: formerNames ?? this.formerNames,
   );
 
   /// With other names for its categories, all given at once: two of them may
-  /// exchange theirs. Null removes one; its tasks go to [categoryAfter]. The
-  /// tasks keep their date of change: every device does the same.
+  /// exchange theirs. Null removes one; its tasks go to the category it was
+  /// in, or else to [categoryAfter]. The tasks keep their date of change:
+  /// every device does the same.
   TaskSnapshot renameProjects(Map<String, String?> names) {
     if (names.isEmpty) return this;
     final kept = <String>{
@@ -57,8 +80,14 @@ class TaskSnapshot {
       ...names.values.nonNulls,
     };
     final after = categoryAfter(kept);
+    String? renamed(String name) =>
+        names.containsKey(name) ? names[name] : name;
     String now(String name) =>
-        names.containsKey(name) ? names[name] ?? after : name;
+        renamed(name) ??
+        switch (projectParents[name]) {
+          final parent? => renamed(parent) ?? after,
+          null => after,
+        };
     final used = {for (final t in tasks) now(t.list)};
     return TaskSnapshot(
       tasks: [
@@ -77,6 +106,10 @@ class TaskSnapshot {
             key: value
           else if (names[key] case final name?)
             name: value,
+      },
+      projectParents: {
+        for (final MapEntry(:key, :value) in projectParents.entries)
+          ?renamed(key): ?renamed(value),
       },
       formerNames: _following(formerNames, names, {...kept, ...used}),
     );
@@ -102,6 +135,7 @@ class TaskSnapshot {
     'projects': projects,
     'deleted': deleted,
     if (projectColors.isNotEmpty) 'projectColors': projectColors,
+    if (projectParents.isNotEmpty) 'projectParents': projectParents,
     if (formerNames.isNotEmpty) 'formerNames': formerNames,
   };
   factory TaskSnapshot.fromJson(Map<String, dynamic> data) {
@@ -185,6 +219,11 @@ class TaskSnapshot {
         for (final MapEntry(:key, :value)
             in (data['projectColors'] as Map? ?? const {}).entries)
           if (value is int && projects.contains(key)) key as String: value,
+      },
+      projectParents: {
+        for (final MapEntry(:key, :value)
+            in (data['projectParents'] as Map? ?? const {}).entries)
+          if (value is String) key as String: value,
       },
       formerNames: {
         for (final MapEntry(:key, :value)

@@ -108,7 +108,7 @@ class PoulCloud implements TaskCloud {
   }) => _exchange(() async {
     final last = baseline(checkpoint);
     return _withCategories(
-      _withColors(
+      _withLooks(
         await CloudSync.synchronize(
           cloud: this,
           local: local,
@@ -116,7 +116,8 @@ class PoulCloud implements TaskCloud {
           resolve: resolve,
           merge: merge,
         ),
-        last?.projectColors,
+        local,
+        last,
       ),
       last?.categories ?? const {},
     );
@@ -155,6 +156,7 @@ class PoulCloud implements TaskCloud {
             name: p,
             color: projectColor(p, here.projectColors).toARGB32(),
             chosen: here.projectColors.containsKey(p),
+            parent: here.projectParents[p],
           ),
       ],
       byName: true,
@@ -165,14 +167,16 @@ class PoulCloud implements TaskCloud {
     );
     if (step.changes.isNotEmpty || late.isNotEmpty) {
       // Written like any other change made here.
-      result = _withColors(
+      final changed = _changed(here, step.changes);
+      result = _withLooks(
         await CloudSync.synchronize(
           cloud: this,
-          local: _changed(here, step.changes),
+          local: changed,
           baseline: result.baseline,
           merge: merge,
         ),
-        result.baseline.projectColors,
+        changed,
+        result.baseline,
       );
     }
     step.commit();
@@ -211,6 +215,13 @@ class PoulCloud implements TaskCloud {
         for (final c in changes)
           if (!c.removed) c.name: c.color,
       },
+      projectParents: {
+        for (final MapEntry(key: name, value: parent)
+            in next.projectParents.entries)
+          if (!changes.any((c) => !c.removed && c.name == name)) name: parent,
+        for (final c in changes)
+          if (!c.removed) c.name: ?c.parent,
+      },
     );
   }
 
@@ -224,39 +235,83 @@ class PoulCloud implements TaskCloud {
       tasks: result.baseline.tasks,
       projects: result.baseline.projects,
       projectColors: result.baseline.projectColors,
+      projectParents: result.baseline.projectParents,
       categories: categories,
     ),
   );
 
-  /// The colours of the projects, once these are the same on both sides: what
-  /// was chosen here since [last] goes out, the rest comes in. Nobody is asked
-  /// anything for a colour. A device that joins, without [last], keeps those
-  /// of the account.
-  CloudSyncResult _withColors(CloudSyncResult result, Map<String, int>? last) {
-    final colors = <String, int>{};
-    for (final project in result.snapshot.projects) {
-      final here = result.snapshot.projectColors[project];
-      final stored = _space.get('project', project)?['color'];
-      final there = stored is int ? stored : null;
-      final chosenHere = last == null
-          ? here != null && there == null
-          : here != last[project];
-      final color = chosenHere ? here : there;
-      if (color != null) colors[project] = color;
-      if (color != there) {
+  /// The colours of the projects and what each one is in, once the projects
+  /// are the same on both sides: what was chosen in [here] since [last] goes
+  /// out, the rest comes in. Nobody is asked anything for them. A device that
+  /// joins, without [last], keeps those of the account.
+  CloudSyncResult _withLooks(
+    CloudSyncResult result,
+    TaskSnapshot here,
+    CloudBaseline? last,
+  ) {
+    final projects = result.snapshot.projects;
+    final agreed = account.agreedCategories(PoulApp.points);
+    // Another device may have given it another name meanwhile.
+    String? current(String name) => projects.contains(name)
+        ? name
+        : [
+            for (final MapEntry(key: id, value: old)
+                in (last?.categories ?? const <String, String>{}).entries)
+              if (old == name) ?agreed[id],
+          ].firstOrNull;
+    Map<String, T> settle<T extends Object>(
+      String field,
+      Map<String, T> own,
+      Map<String, T>? last,
+      Map<String, T> Function(Map<String, T>) valid,
+    ) {
+      final there = <String, T>{
+        for (final project in projects)
+          if (_space.get('project', project)?[field] case final T value)
+            project: value,
+      };
+      final settled = valid({
+        for (final project in projects)
+          project:
+              ?(last == null
+                  ? there[project] == null
+                  : own[project] != last[project])
+              ? own[project]
+              : there[project],
+      });
+      for (final project in projects) {
+        if (settled[project] == there[project]) continue;
         account.editOwn(
           app,
-          (own) => own.put('project', project, {'color': color}),
+          (own) => own.put('project', project, {field: settled[project]}),
         );
       }
+      return settled;
     }
+
+    final colors = settle(
+      'color',
+      here.projectColors,
+      last?.projectColors,
+      (all) => all,
+    );
+    final parents = settle(
+      'parent',
+      here.projectParents,
+      last?.projectParents,
+      (all) => TaskSnapshot.settledParents(projects, {
+        for (final MapEntry(key: name, value: parent) in all.entries)
+          name: ?current(parent),
+      }),
+    );
     return CloudSyncResult(
-      result.snapshot.copyWith(projectColors: colors),
+      result.snapshot.copyWith(projectColors: colors, projectParents: parents),
       CloudBaseline(
         identity: result.baseline.identity,
         tasks: result.baseline.tasks,
         projects: result.baseline.projects,
         projectColors: colors,
+        projectParents: parents,
       ),
     );
   }

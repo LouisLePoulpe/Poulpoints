@@ -28,14 +28,28 @@ Color projectColor(String project, Map<String, int> chosen) =>
       null => PoulSubjects.of(project),
     };
 
-/// Asks for the name and the colour of a category: a new one, or [current].
-/// Null when nothing was decided.
+/// The categories by name, each one followed by what is in it.
+List<({String category, bool inside})> orderedCategories(
+  Iterable<String> projects,
+  Map<String, String> parents,
+) => categoryTree(
+  [...projects]..sort(),
+  ref: (p) => p,
+  parent: (p) => parents[p],
+);
+
+typedef EditedCategory = ({String name, int? color, String? parent});
+
+/// Asks for the name and the colour of a category, and what it is in: a new
+/// one, or [current]. Null when nothing was decided.
 class CategoryDialog extends StatefulWidget {
   const CategoryDialog({
     super.key,
     this.current,
     this.color,
+    this.parent,
     required this.taken,
+    this.main = const {},
   });
 
   final String? current;
@@ -43,8 +57,15 @@ class CategoryDialog extends StatefulWidget {
   /// The one it has, chosen or not.
   final Color? color;
 
+  /// The category it is in, or where a new one goes at first.
+  final String? parent;
+
   /// The other ones.
   final Iterable<String> taken;
+
+  /// The colours of those it may be put in; null when it stays a main one,
+  /// with its own sub-categories.
+  final Map<String, Color>? main;
 
   @override
   State<CategoryDialog> createState() => _CategoryDialogState();
@@ -52,7 +73,13 @@ class CategoryDialog extends StatefulWidget {
 
 class _CategoryDialogState extends State<CategoryDialog> {
   late final _name = TextEditingController(text: widget.current);
-  late Color? _color = widget.color;
+  late String? _parent = widget.parent;
+  late Color? _color =
+      widget.color ?? (_parent == null ? null : widget.main?[_parent]);
+
+  /// A chosen colour stays; otherwise a new one takes the colour of the
+  /// category it is in.
+  late bool _chosen = widget.current != null;
   String? _error;
 
   @override
@@ -72,13 +99,21 @@ class _CategoryDialogState extends State<CategoryDialog> {
       setState(() => _error = error);
       return;
     }
-    Navigator.pop(context, (name: name, color: _color?.toARGB32()));
+    Navigator.pop<EditedCategory>(context, (
+      name: name,
+      color: _color?.toARGB32(),
+      parent: _parent,
+    ));
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(
-      widget.current == null ? 'Nouvelle catégorie' : 'Modifier la catégorie',
+      widget.current != null
+          ? 'Modifier la catégorie'
+          : widget.parent != null
+          ? 'Nouvelle sous-catégorie'
+          : 'Nouvelle catégorie',
     ),
     content: SizedBox(
       width: 340,
@@ -98,6 +133,35 @@ class _CategoryDialogState extends State<CategoryDialog> {
               onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: 16),
+            if (widget.main case final main? when main.isNotEmpty) ...[
+              DropdownButtonFormField<String?>(
+                initialValue: _parent,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Dans'),
+                items: [
+                  const DropdownMenuItem(
+                    value: null,
+                    child: Text('Aucune : catégorie principale'),
+                  ),
+                  for (final name in main.keys)
+                    DropdownMenuItem(
+                      value: name,
+                      child: Text(name, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (name) => setState(() {
+                  _parent = name;
+                  if (!_chosen) _color = main[name] ?? _color;
+                }),
+              ),
+              const SizedBox(height: 16),
+            ] else if (widget.main == null) ...[
+              const Text(
+                'Elle contient des sous-catégories : elle reste une catégorie '
+                'principale.',
+              ),
+              const SizedBox(height: 16),
+            ],
             const Text('Couleur'),
             Wrap(
               children: [
@@ -130,7 +194,10 @@ class _CategoryDialogState extends State<CategoryDialog> {
     name: name,
     color: color,
     selected: _same(color, _color),
-    onTap: () => setState(() => _color = color),
+    onTap: () => setState(() {
+      _color = color;
+      _chosen = true;
+    }),
   );
 }
 

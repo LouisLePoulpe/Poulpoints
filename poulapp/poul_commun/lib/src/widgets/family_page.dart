@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../art/poulpe.dart';
 import '../family.dart';
@@ -132,98 +133,126 @@ class _FamilyPageState extends State<FamilyPage> {
   Widget build(BuildContext context) {
     final c = PoulColors.of(context);
     final installed = {..._installed, ..._installs.done, widget.current};
-    final scale = MediaQuery.textScalerOf(context).scale;
-    return Scaffold(
-      backgroundColor: c.header,
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 8, 6),
-              sliver: SliverToBoxAdapter(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          'La famille Poulp',
-                          style: PoulText.title(
-                            32,
-                            weight: FontWeight.w700,
-                            color: c.headerInk,
+    final tiles = [
+      for (final app in PoulApp.values)
+        () {
+          final here = installed.contains(app);
+          final release = _installs.done.contains(app) ? null : _offers[app];
+          return _Tile(
+            key: ValueKey(app),
+            app: app,
+            here: here,
+            note: app == widget.current
+                ? 'Tu es ici'
+                : here
+                ? widget.notes[app] ?? app.purpose
+                : app.packageName == null || release != null
+                ? app.purpose
+                : app.command == null && PoulFamily.onComputer
+                ? 'Sur le téléphone'
+                : 'Pas installée',
+            action: app.packageName == null
+                ? 'Bientôt'
+                : release == null
+                ? null
+                : here
+                ? 'Mettre à jour'
+                : 'Installer · ${release.weight}',
+            progress: _installs.progress[app],
+            onAction: release == null ? null : () => _install(release),
+            onTap: () => _open(app, here),
+          );
+        }(),
+    ];
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // The bars of the phone take the colour of the page.
+      value:
+          (Theme.of(context).appBarTheme.systemOverlayStyle ??
+                  SystemUiOverlayStyle.dark)
+              .copyWith(
+                systemNavigationBarColor: c.header,
+                systemNavigationBarContrastEnforced: false,
+              ),
+      child: Scaffold(
+        backgroundColor: c.header,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, space) {
+              final columns = space.maxWidth < 600 ? 2 : 3;
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _head(c),
+                        for (var i = 0; i < tiles.length; i += columns) ...[
+                          SizedBox(height: i == 0 ? 6 : 14),
+                          // A row is as high as its highest tile.
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var j = i; j < i + columns; j++) ...[
+                                  if (j > i) const SizedBox(width: 14),
+                                  Expanded(
+                                    child: j < tiles.length
+                                        ? tiles[j]
+                                        : const SizedBox(),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ),
+                        ],
+                      ],
                     ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      tooltip: 'Fermer',
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 30,
-                        color: c.headerInk,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-              sliver: SliverGrid.builder(
-                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 220,
-                  mainAxisSpacing: 14,
-                  crossAxisSpacing: 14,
-                  // The same height with or without a button: nothing moves
-                  // when the catalogue arrives.
-                  mainAxisExtent: 174 + scale(68),
-                ),
-                itemCount: PoulApp.values.length,
-                itemBuilder: (context, i) {
-                  final app = PoulApp.values[i];
-                  final here = installed.contains(app);
-                  final release = _installs.done.contains(app)
-                      ? null
-                      : _offers[app];
-                  return _Tile(
-                    app: app,
-                    here: here,
-                    note: app.packageName == null
-                        ? app.purpose
-                        : app == widget.current
-                        ? 'Tu es ici'
-                        : here
-                        ? widget.notes[app] ?? app.purpose
-                        : app.command == null && PoulFamily.onComputer
-                        ? 'Sur le téléphone'
-                        : release == null
-                        ? 'Pas installée'
-                        : app.purpose,
-                    action: app.packageName == null
-                        ? 'Bientôt'
-                        : release == null
-                        ? null
-                        : here
-                        ? 'Mettre à jour'
-                        : 'Installer · ${release.weight}',
-                    progress: _installs.progress[app],
-                    onAction: release == null ? null : () => _install(release),
-                    onTap: () => _open(app, here),
-                  );
-                },
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ),
       ),
     );
   }
+
+  Widget _head(PoulColors c) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 56),
+    child: Row(
+      children: [
+        const SizedBox(width: 4),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              'La famille Poulp',
+              style: PoulText.title(
+                30,
+                weight: FontWeight.w700,
+                color: c.headerInk,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          onPressed: () => Navigator.of(context).pop(),
+          tooltip: 'Fermer',
+          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+          icon: Icon(Icons.close_rounded, size: 30, color: c.headerInk),
+        ),
+      ],
+    ),
+  );
 }
 
+/// The same in PoulPécule (`Family.jsx`) and PoulPause (`FamilyActivity`):
+/// what changes here changes there.
 class _Tile extends StatelessWidget {
   const _Tile({
+    super.key,
     required this.app,
     required this.here,
     required this.note,
@@ -256,7 +285,7 @@ class _Tile extends StatelessWidget {
         onTap: onTap,
         excludeFromSemantics: true,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
           child: Column(
             children: [
               Semantics(
@@ -268,7 +297,7 @@ class _Tile extends StatelessWidget {
                   children: [
                     Opacity(
                       opacity: here ? 1 : .45,
-                      child: Poulpe(app, size: 118),
+                      child: Poulpe(app, size: 110),
                     ),
                     const SizedBox(height: 4),
                     PoulName(app, size: 21),
@@ -286,20 +315,29 @@ class _Tile extends StatelessWidget {
                   ],
                 ),
               ),
-              const Spacer(),
+              if (progress != null || action != null) const Spacer(),
               if (progress case final value?)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: InstallProgress(value),
-                )
+                _foot(Center(child: InstallProgress(value)))
               else if (action case final action?)
-                _Action(action, app: app, onTap: onAction),
+                _foot(_Action(action, app: app, onTap: onAction)),
             ],
           ),
         ),
       ),
     );
   }
+
+  /// The same height for the button and for the progress that replaces it.
+  static Widget _foot(Widget child) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: 48,
+        minWidth: double.infinity,
+      ),
+      child: child,
+    ),
+  );
 }
 
 /// A small pill: yellow to press, plain when it only says something.
@@ -339,7 +377,7 @@ class _Action extends StatelessWidget {
           onTap: onTap,
           excludeFromSemantics: true,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 96),
+            constraints: const BoxConstraints(minHeight: 48),
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             child: pill,

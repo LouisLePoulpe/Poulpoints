@@ -24,30 +24,60 @@ class Side {
   Map<String, int> get list => {for (final c in own.values) c.name: c.color};
   String ref(String name) => own.values.firstWhere((c) => c.name == name).ref;
 
+  /// Name to the name of what it is in.
+  Map<String, String> get inside => {
+    for (final c in own.values)
+      if (own[c.parent] case final up?) c.name: up.name,
+  };
+
+  void _put(OwnCategory old, {String? name, int? color}) =>
+      own[name != null && byName ? name : old.ref] = OwnCategory(
+        name != null && byName ? name : old.ref,
+        name: name ?? old.name,
+        color: color ?? old.color,
+        parent: old.parent,
+      );
+
+  void put(String name, {String? into}) {
+    final old = own[ref(name)]!;
+    own[old.ref] = OwnCategory(
+      old.ref,
+      name: name,
+      color: old.color,
+      parent: into == null ? null : ref(into),
+    );
+  }
+
   void add(String name, int color, {bool chosen = true, String? ref}) {
     final key = byName ? name : ref ?? 'local-$name';
     own[key] = OwnCategory(key, name: name, color: color, chosen: chosen);
   }
 
   void paint(String name, int color) {
-    final key = ref(name);
-    own[key] = OwnCategory(key, name: name, color: color);
+    _put(own[ref(name)]!, color: color);
   }
 
   void rename(String from, String to) {
     final old = own[ref(from)]!;
-    if (!byName) {
-      own[old.ref] = OwnCategory(old.ref, name: to, color: old.color);
-      return;
-    }
+    if (!byName) return _put(old, name: to);
     own.remove(old.ref);
-    add(to, old.color);
+    _put(old, name: to);
+    for (final c in [...own.values]) {
+      if (c.parent == from) put(c.name, into: to);
+    }
     for (final MapEntry(key: id, value: name) in names.entries) {
       if ((renamed[id] ?? name) == from) renamed[id] = to;
     }
   }
 
-  void remove(String name) => own.remove(ref(name));
+  /// What was in it is then a main one.
+  void remove(String name) {
+    final gone = ref(name);
+    own.remove(gone);
+    for (final c in [...own.values]) {
+      if (c.parent == gone) put(c.name);
+    }
+  }
 
   /// As the apps do; the changes made to its own data.
   Future<List<CategoryChange>> sync() async {
@@ -75,7 +105,16 @@ class Side {
     for (final c in step.changes) {
       if (c.removed) continue;
       final key = byName ? c.name : c.ref;
-      own[key] = OwnCategory(key, name: c.name, color: c.color);
+      own[key] = OwnCategory(
+        key,
+        name: c.name,
+        color: c.color,
+        parent: c.parent,
+      );
+    }
+    for (final c in own.values) {
+      expect(c.parent == null || own.containsKey(c.parent), isTrue);
+      expect(own[c.parent]?.parent, isNull, reason: 'One level only');
     }
     step.commit();
     names = step.names;
@@ -114,14 +153,20 @@ void main() {
 
   /// Until nobody has anything left to say.
   Future<void> settle() async {
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; ; i++) {
       final a = await plan.sync(), b = await points.sync();
-      if (a.isEmpty && b.isEmpty && i > 0) break;
+      await plan.account.exchangePersonal();
+      // What was only put right, without any change to either list, still has
+      // to be agreed upon.
+      if (a.isEmpty &&
+          b.isEmpty &&
+          i > 0 &&
+          !plan.account.categoriesWaiting(PoulApp.plan) &&
+          !points.account.categoriesWaiting(PoulApp.points)) {
+        break;
+      }
       expect(i, lessThan(5), reason: 'They never agree: $a $b');
     }
-    await plan.account.exchangePersonal();
-    expect(plan.account.categoriesWaiting(PoulApp.plan), isFalse);
-    expect(points.account.categoriesWaiting(PoulApp.points), isFalse);
   }
 
   test('the two lists meet: the same names are one', () async {
@@ -282,6 +327,85 @@ void main() {
       },
     );
 
+    test('put in another one, and out of it, in both directions', () async {
+      points.add('Jardin', green);
+      points.put('Jardin', into: 'Famille');
+      await settle();
+      expect(plan.inside, {'Jardin': 'Famille'});
+      // What it is in changes its name: PoulPoints, which knows it by name, too.
+      plan.rename('Famille', 'Maison');
+      await settle();
+      expect(points.inside, {'Jardin': 'Maison'});
+      points.rename('Maison', 'Chez nous');
+      await settle();
+      expect(plan.inside, {'Jardin': 'Chez nous'});
+      plan.put('Jardin', into: 'Travail');
+      await settle();
+      expect(points.inside, {'Jardin': 'Travail'});
+      points.put('Jardin');
+      await settle();
+      expect(plan.inside, isEmpty);
+      expect(plan.list.keys, contains('Jardin'));
+    });
+
+    test('a main one goes away: what was in it stays', () async {
+      plan.add('Jardin', green);
+      plan.put('Jardin', into: 'Famille');
+      await settle();
+      points.remove('Famille');
+      await settle();
+      expect(plan.list, {'Travail': red, 'Jardin': green});
+      expect(plan.inside, isEmpty);
+      // Nor does it go back in when the other one comes back.
+      plan.add('Famille', blue, ref: 'again');
+      await settle();
+      expect(points.inside, isEmpty);
+    });
+
+    test('put in one another at the same time: still one level', () async {
+      plan.add('Jardin', green);
+      await settle();
+      plan.put('Jardin', into: 'Famille');
+      points.put('Famille', into: 'Travail');
+      await settle();
+      expect(plan.inside, {'Jardin': 'Travail', 'Famille': 'Travail'});
+      expect(points.inside, plan.inside);
+      plan
+        ..put('Jardin')
+        ..put('Famille');
+      await settle();
+      plan.put('Jardin', into: 'Famille');
+      points.put('Famille', into: 'Jardin');
+      await settle();
+      expect(points.inside, plan.inside);
+    });
+
+    test('a version that knows nothing of it does not undo it', () async {
+      plan.add('Jardin', green);
+      plan.put('Jardin', into: 'Famille');
+      await plan.sync();
+      // PoulPoints 0.12 : it agrees without a word about what is in what.
+      await points.account.exchangePersonal();
+      final id = points.account.personal
+          .all('category')
+          .entries
+          .firstWhere((e) => e.value['name'] == 'Jardin')
+          .key;
+      points.add('Jardin', green);
+      points.account.editOwn(
+        'points',
+        (own) => own.put('agreed-category', id, {
+          'ref': 'Jardin',
+          'name': 'Jardin',
+          'color': green,
+          'set': points.account.personal.get('category', id)!['set'],
+        }),
+      );
+      await settle();
+      expect(points.inside, {'Jardin': 'Famille'});
+      expect(plan.inside, points.inside);
+    });
+
     test('nothing to say, nothing sent', () async {
       await settle();
       final files = server.tables['poul_fichiers']!.length;
@@ -304,7 +428,7 @@ void main() {
           for (var n = random.nextInt(4); n > 0; n--) {
             final free = names.where((n) => !side.list.containsKey(n)).toList();
             final taken = side.list.keys.toList();
-            switch (random.nextInt(4)) {
+            switch (random.nextInt(6)) {
               case 0 when free.isNotEmpty:
                 side.add(
                   pick(free),
@@ -317,14 +441,40 @@ void main() {
                 side.paint(pick(taken), pick([red, blue, green]));
               case 3 when taken.isNotEmpty:
                 side.remove(pick(taken));
+              case 4 when taken.length > 1:
+                // As the apps allow: into a main one, and not when it has some.
+                final name = pick(taken), into = pick(taken);
+                if (name != into &&
+                    !side.inside.containsKey(into) &&
+                    !side.inside.containsValue(name)) {
+                  side.put(name, into: into);
+                }
+              case 5 when taken.isNotEmpty:
+                side.put(pick(taken));
             }
           }
           if (random.nextBool()) await side.sync();
         }
         await settle();
         expect(points.list, plan.list, reason: 'seed $seed, round $round');
+        expect(points.inside, plan.inside, reason: 'seed $seed, round $round');
       }
     }
+  });
+
+  test('the order they are shown in', () {
+    String show(Map<String, String?> all) => categoryTree(
+      all.entries,
+      ref: (c) => c.key,
+      parent: (c) => c.value,
+    ).map((c) => '${c.inside ? '·' : ''}${c.category.key}').join(' ');
+    expect(
+      show({'A': null, 'c': 'B', 'B': null, 'a': 'A', 'b': 'A'}),
+      'A ·a ·b B ·c',
+    );
+    // In something unknown, in itself, in one another: all of them are shown.
+    expect(show({'A': '?', 'B': 'B', 'C': 'D', 'D': 'C'}), 'A B C D');
+    expect(show({'A': null, 'B': 'A', 'C': 'B'}), 'A ·B C');
   });
 
   test('where things go when their category goes away', () {

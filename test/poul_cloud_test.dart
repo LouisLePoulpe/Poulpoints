@@ -71,6 +71,17 @@ class Device {
       ..removeWhere((name, _) => name == project && color == null),
   );
 
+  /// As in the app: null for a main one.
+  Future<void> putIn(String project, String? parent) => repository.save(
+    now = now.copyWith(
+      projectParents: {
+        for (final MapEntry(:key, :value) in now.projectParents.entries)
+          if (key != project) key: value,
+        project: ?parent,
+      },
+    ),
+  );
+
   /// As in the app: null removes it.
   Future<void> rename(String project, String? name) =>
       repository.save(now = now.renameProjects({project: name}));
@@ -91,6 +102,7 @@ class Device {
             in (colors ?? now.projectColors).entries)
           if (projects.contains(key)) key: value,
       },
+      projectParents: now.projectParents,
     );
     return repository.save(now);
   }
@@ -446,7 +458,12 @@ void main() {
       for (final c in step.changes) {
         rows.remove(c.ref);
         if (!c.removed) {
-          rows[c.ref] = OwnCategory(c.ref, name: c.name, color: c.color);
+          rows[c.ref] = OwnCategory(
+            c.ref,
+            name: c.name,
+            color: c.color,
+            parent: c.parent,
+          );
         }
       }
       step.commit();
@@ -454,8 +471,8 @@ void main() {
       await plan.exchangeOwn('plan');
     }
 
-    void planSets(String ref, String name, int color) =>
-        rows[ref] = OwnCategory(ref, name: name, color: color);
+    void planSets(String ref, String name, int color, {String? into}) =>
+        rows[ref] = OwnCategory(ref, name: name, color: color, parent: into);
 
     setUp(() async {
       (a, b) = await pair();
@@ -538,6 +555,107 @@ void main() {
         expect(d.task('f').list, 'Travail');
         expect(d.now.projectColors['Famille'], blue);
       }
+    });
+
+    test('sub-categories, in both directions', () async {
+      planSets('garden', 'Jardin', green, into: 'default-family');
+      await planSync();
+      await a.sync();
+      await b.sync((_) => fail('nobody is asked'));
+      for (final d in [a, b]) {
+        expect(d.now.projectParents, {'Jardin': 'Famille'});
+      }
+      // The category it is in takes another name there, then here.
+      planSets('default-family', 'Maison', green);
+      await planSync();
+      await a.sync();
+      await b.sync();
+      for (final d in [a, b]) {
+        expect(d.now.projectParents, {'Jardin': 'Maison'});
+      }
+      await b.rename('Maison', 'Chez nous');
+      await b.sync();
+      await planSync();
+      await a.sync();
+      expect(a.now.projectParents, {'Jardin': 'Chez nous'});
+      expect(rows['garden']!.parent, 'default-family');
+      // Somewhere else, then nowhere.
+      await b.putIn('Jardin', 'Travail');
+      await b.sync();
+      await planSync();
+      expect(rows['garden']!.parent, 'default-work');
+      await a.sync();
+      expect(a.now.projectParents, {'Jardin': 'Travail'});
+      await a.putIn('Jardin', null);
+      await a.sync();
+      await planSync();
+      await b.sync();
+      expect(rows['garden']!.parent, isNull);
+      expect(b.now.projectParents, isEmpty);
+      expect(b.now.projects, contains('Jardin'));
+      // Nothing left to say.
+      final sent = server.tables['poul_fichiers']!.length;
+      for (final d in [a, b, a]) {
+        await d.sync((_) => fail('nobody is asked'));
+      }
+      await planSync();
+      expect(server.tables['poul_fichiers']!.length, sent);
+    });
+
+    test('put in one that takes another name at the same time', () async {
+      await a.projects([...a.now.projects, 'Jardin']);
+      await a.sync();
+      await b.sync();
+      await a.rename('Famille', 'Maison');
+      await a.sync();
+      await b.putIn('Jardin', 'Famille');
+      await b.sync((_) => fail('nobody is asked'));
+      await a.sync();
+      await planSync();
+      for (final d in [a, b]) {
+        expect(d.now.projectParents, {'Jardin': 'Maison'});
+      }
+      expect(
+        rows.values.singleWhere((c) => c.name == 'Jardin').parent,
+        'default-family',
+      );
+    });
+
+    test('a sub-category removed there: its tasks stay around it', () async {
+      planSets('garden', 'Jardin', green, into: 'default-family');
+      await planSync();
+      await a.sync();
+      await a.put(Task(id: 'g', title: 'Tondre', list: 'Jardin'));
+      await a.sync();
+      await b.sync();
+      rows.remove('garden');
+      await planSync();
+      await a.sync();
+      await b.sync();
+      await a.sync((_) => fail('nobody is asked'));
+      for (final d in [a, b]) {
+        expect(d.task('g').list, 'Famille');
+        expect(d.now.projects, isNot(contains('Jardin')));
+      }
+    });
+
+    test('a device still in 0.12 does not undo them', () async {
+      planSets('garden', 'Jardin', green, into: 'default-family');
+      await planSync();
+      await a.sync();
+      // B, before its update, took the category and nothing of where it is.
+      await b.sync();
+      await b.repository.saveCloud(
+        b.now = b.now.copyWith(projectParents: {}),
+        {...(await b.repository.readCloudCheckpoint())!}
+          ..remove('projectParents'),
+      );
+      await b.sync();
+      await planSync();
+      await a.sync();
+      expect(b.now.projectParents, {'Jardin': 'Famille'});
+      expect(a.now.projectParents, b.now.projectParents);
+      expect(rows['garden']!.parent, 'default-family');
     });
 
     test('removed there: the tasks stay, elsewhere', () async {

@@ -92,8 +92,10 @@ void main() {
       );
 
   var familyWanted = false;
+  String? kept;
   setUp(() {
     asked.clear();
+    kept = null;
     familyWanted = false;
     phone = {PoulApp.plan: _planHere, PoulApp.points: _pointsHere};
     install = (_) async => tell('end');
@@ -114,6 +116,8 @@ void main() {
           final wanted = familyWanted;
           familyWanted = false;
           return wanted;
+        case 'keep':
+          kept = call.arguments as String;
         case 'install':
           asked.add(call.arguments as Map);
           install(call.arguments as Map);
@@ -239,7 +243,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Mettre à jour'), findsOneWidget);
-        expect(find.textContaining('Installer'), findsOneWidget, reason: 'PoulPause');
+        expect(
+          find.textContaining('Installer'),
+          findsOneWidget,
+          reason: 'PoulPause',
+        );
         expect(find.text('Installer · 0,4 Mo'), findsOneWidget);
         // PoulPitance, PoulPécule and PoulPicto: no file for this phone.
         expect(find.text('Pas installée'), findsNWidgets(3));
@@ -269,6 +277,48 @@ void main() {
         expect(asked.single['sha256'], 'ab' * 32);
       });
     }
+
+    // The same numbers as in PoulPécule (tests/browser/store.spec.js): the page
+    // is the same in every app.
+    testWidgets('has its tiles where the other apps have them', (tester) async {
+      usePhone(tester, size: const Size(412, 900));
+      await tester.pumpWidget(
+        show(FamilyPage(current: PoulApp.points, store: online())),
+      );
+      await tester.pumpAndSettle();
+      Rect tile(PoulApp app) => tester.getRect(find.byKey(ValueKey(app)));
+      void at(PoulApp app, Rect place) {
+        for (final (is_, expected) in [
+          (tile(app).left, place.left),
+          (tile(app).top, place.top),
+          (tile(app).width, place.width),
+          (tile(app).height, place.height),
+        ]) {
+          expect(is_, closeTo(expected, 2), reason: '$app ${tile(app)}');
+        }
+      }
+
+      // « Mettre à jour » under PoulPlan: its row is higher, the others not.
+      at(PoulApp.plan, const Rect.fromLTWH(16, 72, 183, 236));
+      at(PoulApp.points, const Rect.fromLTWH(213, 72, 183, 236));
+      at(PoulApp.pitance, const Rect.fromLTWH(16, 322, 183, 180));
+
+      // Three in a row on a tablet, in the middle.
+      usePhone(tester, size: const Size(1000, 900));
+      await tester.pumpAndSettle();
+      at(PoulApp.plan, const Rect.fromLTWH(140, 72, 230.7, 236));
+      at(PoulApp.pitance, const Rect.fromLTWH(629.3, 72, 230.7, 236));
+      at(PoulApp.pecule, const Rect.fromLTWH(140, 322, 230.7, 236));
+    });
+
+    testWidgets('leaves what it read to PoulPause', (tester) async {
+      usePhone(tester);
+      await tester.pumpWidget(
+        show(FamilyPage(current: PoulApp.points, store: online())),
+      );
+      await tester.pumpAndSettle();
+      expect(jsonDecode(kept!), _catalogue);
+    });
 
     testWidgets('says what went wrong, and can start again', (tester) async {
       usePhone(tester, size: const Size(390, 960));

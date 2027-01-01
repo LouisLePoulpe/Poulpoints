@@ -248,6 +248,53 @@ void main() {
     },
   );
 
+  test('sub-categories follow the names, one level only', () {
+    final before = TaskSnapshot(
+      tasks: [
+        Task(id: '1', title: 'Tondre', list: 'Jardin', updatedAt: 5),
+        Task(id: '2', title: 'Plage', list: 'Famille', updatedAt: 6),
+      ],
+      projects: ['Travail', 'Famille', 'Jardin', 'Potager'],
+      deleted: {},
+      projectParents: {
+        'Jardin': 'Famille',
+        'Potager': 'Jardin',
+        'Travail': 'Inconnu',
+        'Famille': 'Famille',
+      },
+    );
+    // « Famille » in itself counts for nothing, and « Potager » is in one
+    // that is already inside another.
+    expect(
+      TaskSnapshot.settledParents(before.projects, {
+        'Jardin': 'Famille',
+        'Potager': 'Jardin',
+        'Travail': 'Inconnu',
+      }),
+      {'Jardin': 'Famille'},
+    );
+    final now = before.copyWith(projectParents: {'Jardin': 'Famille'});
+    expect(TaskSnapshot.fromJson(now.toJson()).projectParents, {
+      'Jardin': 'Famille',
+    });
+    expect(now.renameProjects({'Famille': 'Maison'}).projectParents, {
+      'Jardin': 'Maison',
+    });
+    expect(now.renameProjects({'Jardin': 'Terrain'}).projectParents, {
+      'Terrain': 'Famille',
+    });
+    // Its tasks stay in the category it was in, by its name of now.
+    final without = now.renameProjects({'Jardin': null, 'Famille': 'Maison'});
+    expect([for (final t in without.tasks) t.list], ['Maison', 'Maison']);
+    expect(without.tasks.first.updatedAt, 5);
+    expect(without.projectParents, isEmpty);
+    // A main one goes: what was in it stays.
+    final freed = now.renameProjects({'Famille': null});
+    expect(freed.projects, contains('Jardin'));
+    expect(freed.projectParents, isEmpty);
+    expect(freed.tasks.first.list, 'Jardin');
+  });
+
   test('categories renamed all at once, their former names kept', () {
     final before = TaskSnapshot(
       tasks: [

@@ -19,6 +19,7 @@ class TaskEditor extends StatefulWidget {
     super.key,
     this.existing,
     required this.lists,
+    this.inside = const {},
     required this.initialList,
     this.fullScreen = false,
     this.initialDue,
@@ -29,6 +30,9 @@ class TaskEditor extends StatefulWidget {
   final DateTime? initialDue;
   final Task? existing;
   final List<String> lists;
+
+  /// Those of [lists] that are in the one above them.
+  final Set<String> inside;
   final String initialList;
   @override
   State<TaskEditor> createState() => _TaskEditorState();
@@ -274,7 +278,19 @@ class _TaskEditorState extends State<TaskEditor> {
           decoration: const InputDecoration(labelText: 'Catégorie'),
           items: [
             for (final name in widget.lists)
-              DropdownMenuItem(value: name, child: Text(name)),
+              DropdownMenuItem(
+                value: name,
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: widget.inside.contains(name) ? 20 : 0,
+                  ),
+                  child: Text(name, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+          ],
+          selectedItemBuilder: (_) => [
+            for (final name in widget.lists)
+              Text(name, overflow: TextOverflow.ellipsis),
           ],
           onChanged: (value) => setState(() => list = value!),
         ),

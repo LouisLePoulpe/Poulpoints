@@ -192,6 +192,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
   final List<String> _projects = ['Personnel', 'Travail'];
   final Map<String, int> _projectColors = {};
 
+  /// See [TaskSnapshot.projectParents].
+  final Map<String, String> _projectParents = {};
+
   /// See [TaskSnapshot.formerNames].
   final Map<String, String> _formerNames = {};
   Task? _selectedTask;
@@ -353,6 +356,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     projects: _projects,
     deleted: _deletions,
     projectColors: _projectColors,
+    projectParents: _projectParents,
     formerNames: _formerNames,
   );
   void _apply(TaskSnapshot data) {
@@ -365,6 +369,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     _projectColors
       ..clear()
       ..addAll(data.projectColors);
+    _projectParents
+      ..clear()
+      ..addAll(data.projectParents);
     _formerNames
       ..clear()
       ..addAll(data.formerNames);
@@ -620,6 +627,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     return now.copyWith(
       projects: {...now.projects, ..._projects}.toList(),
       projectColors: {..._projectColors, ...now.projectColors},
+      projectParents: _projectParents,
       formerNames: {..._formerNames, ...now.formerNames},
     );
   }
@@ -1170,6 +1178,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         'schemaVersion': 3,
         // This server knows nothing of them.
         'projectColors': _projectColors,
+        'projectParents': _projectParents,
         'formerNames': _formerNames,
         ...data,
       });
@@ -1265,16 +1274,21 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
 
   Future<void> _openEditor([Task? existing]) async {
     if (!_canEdit) return;
-    final lists = {
+    final ordered = orderedCategories({
       ..._projects,
       if (_projects.isEmpty) 'Personnel',
       if (existing != null) existing.list,
-    }.toList()..sort();
+    }, _projectParents);
+    final lists = [for (final c in ordered) c.category];
     final known = {..._projects};
     final useFullScreen = MediaQuery.sizeOf(context).width < 600;
     final editor = TaskEditor(
       existing: existing,
       lists: lists,
+      inside: {
+        for (final c in ordered)
+          if (c.inside) c.category,
+      },
       initialList: resolveInitialProject(
         lists,
         selectedProject: _category,
@@ -1321,6 +1335,10 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         date.day == now.day;
   }
 
+  /// In that category, or in one of its sub-categories.
+  bool _isIn(Task task, String category) =>
+      task.list == category || _projectParents[task.list] == category;
+
   List<Task> get _visibleTasks {
     final filtered = _tasks.where((task) {
       if (_search.isNotEmpty &&
@@ -1331,7 +1349,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         return false;
       }
       if (_category case final category?) {
-        return task.list == category && !task.done;
+        return _isIn(task, category) && !task.done;
       }
       switch (_selection) {
         case 'Aujourd’hui':
@@ -1364,7 +1382,9 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     if (targets.isEmpty) {
       targets.add(name == 'Personnel' ? 'Sans catégorie' : 'Personnel');
     }
-    var target = targets.first;
+    final parent = _projectParents[name];
+    final hasInside = _projectParents.containsValue(name);
+    var target = parent ?? targets.first;
     final count = _tasks.where((t) => t.list == name).length;
     final accepted = await showDialog<bool>(
       context: context,
@@ -1377,8 +1397,12 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
               Text(
                 [
                   '$count tâche(s), y compris les tâches terminées, seront conservées dans la catégorie choisie.',
+                  if (hasInside)
+                    'Ses sous-catégories restent, en catégories principales.',
                   if (widget.account?.signedIn ?? false)
-                    '« $name » disparaît aussi de PoulPlan ; ses événements y restent, sans catégorie.',
+                    parent == null
+                        ? '« $name » disparaît aussi de PoulPlan ; ses événements y restent, sans catégorie.'
+                        : '« $name » disparaît aussi de PoulPlan ; ses événements y passent dans « $parent ».',
                 ].join('\n\n'),
               ),
               DropdownButton<String>(
@@ -1413,6 +1437,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       }
       _projects.remove(name);
       _projectColors.remove(name);
+      _projectParents.removeWhere((p, into) => p == name || into == name);
       if (!_projects.contains(target)) _projects.add(target);
       _formerNames.removeWhere((_, now) => now == name);
       if (_category == name) _category = target;
@@ -1457,20 +1482,47 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     );
   }
 
-  Future<({String name, int? color})?> _askCategory([String? current]) =>
-      showDialog<({String name, int? color})>(
+  /// [parent]: where a new one goes at first.
+  Future<EditedCategory?> _askCategory({String? current, String? parent}) =>
+      showDialog<EditedCategory>(
         context: context,
         builder: (_) => CategoryDialog(
           current: current,
           color: current == null ? null : projectColor(current, _projectColors),
+          parent: current == null ? parent : _projectParents[current],
           taken: _projects.where((p) => p != current),
+          main: _projectParents.containsValue(current)
+              ? null
+              : {
+                  for (final (:category, :inside) in orderedCategories(
+                    _projects,
+                    _projectParents,
+                  ))
+                    if (!inside && category != current)
+                      category: projectColor(category, _projectColors),
+                },
         ),
       );
+
+  /// Another device may have renamed or removed [parent] meanwhile.
+  void _putIn(String name, String? parent) {
+    final into = parent == null ? null : _snapshot.currentName(parent);
+    if (into == null) {
+      _projectParents.remove(name);
+    } else {
+      _projectParents[name] = into;
+    }
+    final settled = TaskSnapshot.settledParents(_projects, _projectParents);
+    _projectParents
+      ..clear()
+      ..addAll(settled);
+  }
 
   Future<void> _editProject(String name) async {
     if (!_canEdit) return;
     final shown = projectColor(name, _projectColors).toARGB32();
-    final edited = await _askCategory(name);
+    final wasIn = _projectParents[name];
+    final edited = await _askCategory(current: name);
     if (edited == null || !mounted || !_canEdit) return;
     // Another device may have renamed or removed it meanwhile.
     final now = _snapshot.currentName(name);
@@ -1478,26 +1530,29 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
     final wanted = edited.name != name && !_projects.contains(edited.name)
         ? edited.name
         : now;
-    if (wanted == now && edited.color == shown) return;
+    final moved = edited.parent != wasIn;
+    if (wanted == now && edited.color == shown && !moved) return;
     final next = _snapshot.renameProjects({if (wanted != now) now: wanted});
     setState(() {
       _apply(next);
       // Chosen or not, the colour stays with the category, not with its name.
       if (edited.color case final color?) _projectColors[wanted] = color;
+      if (moved) _putIn(wanted, edited.parent);
     });
     await _save();
   }
 
-  Future<void> _createProject() async {
+  Future<void> _createProject([String? within]) async {
     if (!_canEdit) return;
-    final created = await _askCategory();
+    final created = await _askCategory(parent: within);
     if (created == null || !mounted || !_canEdit) return;
-    final (:name, :color) = created;
+    final (:name, :color, :parent) = created;
     if (_projects.contains(name)) return;
     setState(() {
       _projects.add(name);
       _formerNames.remove(name);
       if (color != null) _projectColors[name] = color;
+      _putIn(name, parent);
       _openCategory(name);
     });
     _save();
@@ -1904,16 +1959,22 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
           ].join(', '),
         ),
         const PoulSection('Par catégorie'),
-        for (final p in [..._projects]..sort())
+        for (final (category: p, :inside) in orderedCategories(
+          _projects,
+          _projectParents,
+        ))
           () {
-            final tasks = _tasks.where((t) => t.list == p);
-            return PoulRow(
-              title: p,
-              subject: projectColor(p, _projectColors),
-              leading: const Icon(Icons.label_outline),
-              subtitle:
-                  '${tasks.where((t) => t.done).length}/${tasks.length} terminées',
-              onTap: () => setState(() => _openCategory(p)),
+            final tasks = _tasks.where((t) => _isIn(t, p));
+            return _indented(
+              inside,
+              PoulRow(
+                title: p,
+                subject: projectColor(p, _projectColors),
+                leading: const Icon(Icons.label_outline),
+                subtitle:
+                    '${tasks.where((t) => t.done).length}/${tasks.length} terminées',
+                onTap: () => setState(() => _openCategory(p)),
+              ),
             );
           }(),
       ],
@@ -1947,11 +2008,15 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
       builder: (dialogContext) => SimpleDialog(
         title: const Text('Choisir la catégorie par défaut'),
         children: [
-          for (final project in _projects)
+          for (final (category: project, :inside) in orderedCategories(
+            _projects,
+            _projectParents,
+          ))
             SimpleDialogOption(
               onPressed: () => Navigator.pop(dialogContext, project),
               child: Row(
                 children: [
+                  if (inside) const SizedBox(width: 24),
                   Icon(
                     resolveInitialProject(
                               _projects,
@@ -2390,10 +2455,17 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         )
       : null;
 
+  /// A sub-category, under the category it is in.
+  static Widget _indented(bool inside, Widget row) => inside
+      ? Padding(
+          padding: const EdgeInsetsDirectional.only(start: 24),
+          child: row,
+        )
+      : row;
+
   /// « Catégories »: the lists that have no tab of their own.
   Widget _projectsPage() {
     final open = _tasks.where((t) => !t.done);
-    final names = [..._projects]..sort();
     Widget row(String name, IconData icon, int count, {bool project = false}) =>
         PoulRow(
           title: name,
@@ -2406,8 +2478,16 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
               ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (!_projectParents.containsKey(name))
+                      IconButton(
+                        tooltip: 'Ajouter une sous-catégorie',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.add, size: 22),
+                        onPressed: () => _createProject(name),
+                      ),
                     IconButton(
                       tooltip: 'Modifier cette catégorie',
+                      visualDensity: VisualDensity.compact,
                       icon: Icon(
                         Icons.palette,
                         size: 22,
@@ -2417,6 +2497,7 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
                     ),
                     IconButton(
                       tooltip: 'Supprimer cette catégorie',
+                      visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.delete_outline, size: 20),
                       onPressed: () => _deleteProject(name),
                     ),
@@ -2434,12 +2515,18 @@ class _TasksPageState extends State<TasksPage> with WidgetsBindingObserver {
         ),
         row('Terminées', Icons.check_circle_outline, 0),
         const PoulSection('Mes catégories'),
-        for (final name in names)
-          row(
-            name,
-            Icons.label_outline,
-            open.where((t) => t.list == name).length,
-            project: true,
+        for (final (category: name, :inside) in orderedCategories(
+          _projects,
+          _projectParents,
+        ))
+          _indented(
+            inside,
+            row(
+              name,
+              Icons.label_outline,
+              open.where((t) => _isIn(t, name)).length,
+              project: true,
+            ),
           ),
         const SizedBox(height: 8),
         OutlinedButton.icon(

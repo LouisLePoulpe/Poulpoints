@@ -59,6 +59,10 @@ class PoulCommunPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
                 )
                 result.success(null)
             }
+            "keep" -> {
+                LookProvider.keepVersions(context, call.arguments()!!)
+                result.success(null)
+            }
             "takeFamily" -> {
                 result.success(familyAsked)
                 familyAsked = false
