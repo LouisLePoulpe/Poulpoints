@@ -818,7 +818,9 @@ class LiveSync {
   Future<void> _run(Replica r) async {
     var failed = false;
     try {
-      final report = await r.sync(EurobaseStore(api, r.space.id));
+      final report = await r.sync(
+        EurobaseStore(api, r.space.id, prefix: r.prefix),
+      );
       if (report.sent > 0) _bellDue.add(r);
       failed = report.unreachable > 0;
       onSynced?.call(r, report);

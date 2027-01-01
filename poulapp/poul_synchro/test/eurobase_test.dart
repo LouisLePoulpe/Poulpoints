@@ -303,6 +303,31 @@ void main() {
       await until(() => a.get('course', 'pain')?['pris'] == true);
     });
 
+    test('a list next to other things: only its own files are read', () async {
+      final space = SpaceKey.create('Notes');
+      await EurobaseSpaces(louis).create(space);
+      // Something else of the same space, that the list must not take in.
+      final sheet = Replica(space, prefix: 'ffffffff')
+        ..put('stroke', 's1', {'d': 1});
+      await sheet.sync(EurobaseStore(louis, space.id, prefix: sheet.prefix));
+      final here = Replica(space, prefix: 'a1b2c3d4'),
+          there = Replica(space, prefix: 'a1b2c3d4');
+      expect(here.device, startsWith('a1b2c3d4'));
+      expect(here.device, hasLength(16));
+      final first = LiveSync(louis, [here])..start();
+      final second = LiveSync(louis, [there])..start();
+      addTearDown(first.stop);
+      addTearDown(second.stop);
+      here.put('note', 'n1', {'title': 'Courses'});
+      first.changed(here);
+      await until(() => there.get('note', 'n1')?['title'] == 'Courses');
+      expect(there.known, {('note', 'n1')});
+      expect(
+        Replica.decode(space, there.encode(), prefix: there.prefix).prefix,
+        'a1b2c3d4',
+      );
+    });
+
     test('quiet when nothing changes', () async {
       final n = server.requests.length;
       await Future<void>.delayed(const Duration(milliseconds: 700));

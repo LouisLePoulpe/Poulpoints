@@ -75,8 +75,10 @@ class Replica {
     int Function()? now,
     this.save,
     this.compactAfter = 24,
-    this.newDevice = randomId,
-  }) : device = device ?? newDevice(),
+    this.prefix = '',
+    String Function()? newDevice,
+  }) : newDevice = newDevice ?? _named(prefix),
+       device = device ?? (newDevice ?? _named(prefix))(),
        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final SpaceKey space;
@@ -97,6 +99,13 @@ class Replica {
   /// 16 hexadecimal characters. An app that keeps many replicas in one space
   /// gives each of them names of its own, see [EurobaseStore.prefix].
   final String Function() newDevice;
+
+  /// What the names of its files begin with, when its space holds other things
+  /// too: whoever syncs it passes this on to [EurobaseStore.prefix]. An even
+  /// number of hexadecimal characters.
+  final String prefix;
+  static String Function() _named(String prefix) =>
+      () => '$prefix${randomId(8 - prefix.length ~/ 2)}';
 
   /// The number of the last file read from each other device.
   Map<String, int> get heads => {
@@ -542,7 +551,8 @@ class Replica {
     int Function()? now,
     Future<void> Function(Map<String, dynamic>)? save,
     int compactAfter = 24,
-    String Function() newDevice = randomId,
+    String prefix = '',
+    String Function()? newDevice,
   }) {
     // A deep copy: the caller may keep the saved state.
     return Replica.decode(
@@ -551,6 +561,7 @@ class Replica {
       now: now,
       save: save,
       compactAfter: compactAfter,
+      prefix: prefix,
       newDevice: newDevice,
     );
   }
@@ -563,7 +574,8 @@ class Replica {
     int Function()? now,
     Future<void> Function(Map<String, dynamic>)? save,
     int compactAfter = 24,
-    String Function() newDevice = randomId,
+    String prefix = '',
+    String Function()? newDevice,
   }) {
     final j = jsonDecode(text) as Map<String, dynamic>;
     final r = Replica(
@@ -572,6 +584,7 @@ class Replica {
       now: now,
       save: save,
       compactAfter: compactAfter,
+      prefix: prefix,
       newDevice: newDevice,
     );
     for (final op in j['ops'] as List) {
