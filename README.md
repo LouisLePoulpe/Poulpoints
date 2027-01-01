@@ -12,6 +12,10 @@ Tâches et sous-tâches, catégories, priorités, échéances datées et horaire
 
 La suppression d’une catégorie transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
 
+## Version 0.13.0
+
+Une catégorie peut contenir des sous-catégories, sur un seul niveau : bouton + à côté d’elle, ou « Dans » quand on la modifie. Ouvrir une catégorie montre aussi les tâches de ses sous-catégories. Avec un compte PoulApp, elles sont les mêmes que dans PoulPlan 1.9.0 et PoulPicto 0.2.0. Un nom reste unique dans toute la liste. Supprimer une catégorie principale laisse ses sous-catégories, qui deviennent principales. Un appareil resté en 0.12 les voit à plat et ne les défait pas. La page « La famille Poulp » est maintenant la même dans toutes les applis. Application Android : versionCode 36.
+
 ## Version 0.12.1
 
 PoulPicto, l’appli de notes, s’installe depuis « La famille Poulp ». Rien d’autre ne change pour les tâches. Application Android : versionCode 35.

@@ -67,7 +67,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Se connecter'), findsWidgets);
       expect(find.text('À propos'), findsOneWidget);
-      expect(find.text('Version 0.12.1 (build 35)'), findsOneWidget);
+      expect(find.text('Version 0.13.0 (build 36)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Sauvegardes'),
         110,

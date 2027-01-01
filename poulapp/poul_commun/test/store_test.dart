@@ -421,6 +421,10 @@ void main() {
 
     testWidgets('are offered to somebody with an account', (tester) async {
       await start(tester);
+      // The three buttons of Android, at the bottom.
+      final ratio = tester.view.devicePixelRatio;
+      tester.view.padding = FakeViewPadding(bottom: 48 * ratio);
+      addTearDown(tester.view.resetPadding);
       phone[PoulApp.points] = const InstalledApp(
         '0.9.1',
         code: 31,
@@ -428,6 +432,10 @@ void main() {
       );
       await tester.pumpWidget(main(online()));
       await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.widgetWithText(TextButton, 'Plus tard')).bottom,
+        lessThanOrEqualTo(tester.view.physicalSize.height / ratio - 48),
+      );
       expect(find.text('Nouvelles versions'), findsOneWidget);
       expect(find.text('1.7.0 (tu as la 1.6.2) · 29 Mo'), findsOneWidget);
       await capture(tester, 'nouvelles-versions');

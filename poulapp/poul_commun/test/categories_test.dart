@@ -17,6 +17,7 @@ class Side {
   final PoulAccount account;
   final own = <String, OwnCategory>{};
   final renamed = <String, String>{};
+  final removed = <String, int>{};
   Map<String, String> names = {};
   bool get byName => app == PoulApp.points;
 
@@ -95,6 +96,7 @@ class Side {
     own.values,
     byName: byName,
     renamed: renamed,
+    removed: removed,
   );
 
   void apply(CategoryStep step) {
@@ -460,6 +462,69 @@ void main() {
         expect(points.inside, plan.inside, reason: 'seed $seed, round $round');
       }
     }
+  });
+
+  group('received, then stopped before it was noted', () {
+    late String jardin;
+    setUp(() async {
+      points.add('Jardin', green);
+      await points.sync();
+      await plan.account.exchangePersonal();
+      // Written in PoulPlan's own data, and nothing else.
+      jardin = plan.compare().changes.single.ref;
+    });
+
+    void received(int at) => plan.own[jardin] = OwnCategory(
+      jardin,
+      name: 'Jardin',
+      color: green,
+      at: at,
+    );
+    int said() => plan.account.personal.all('category')[jardin]!['set']! as int;
+
+    test('renamed elsewhere meanwhile: still one category', () async {
+      received(said());
+      points.rename('Jardin', 'Potager');
+      await settle();
+      expect(plan.list, {'Potager': green});
+      expect(points.list, {'Potager': green});
+    });
+
+    test('changed here meanwhile: the others follow', () async {
+      received(said() + 1);
+      plan.rename('Jardin', 'Potager');
+      plan.own[jardin] = OwnCategory(
+        jardin,
+        name: 'Potager',
+        color: blue,
+        at: said() + 1,
+      );
+      await settle();
+      expect(points.list, {'Potager': blue});
+      expect(plan.list, {'Potager': blue});
+    });
+
+    test('thrown away here meanwhile: gone everywhere', () async {
+      plan.removed[jardin] = said() + 1;
+      await settle();
+      expect(plan.list, isEmpty);
+      expect(points.list, isEmpty);
+    });
+  });
+
+  test('a change carries its date: the same on every device', () async {
+    points.add('Jardin', green);
+    await points.sync();
+    int said() =>
+        points.account.personal.all('category').values.single['set']! as int;
+    expect((await plan.sync()).single.at, said());
+    points.rename('Jardin', 'Potager');
+    await points.sync();
+    expect((await plan.sync()).single.at, said());
+    points.remove('Potager');
+    await points.sync();
+    final gone = (await plan.sync()).single;
+    expect((gone.removed, gone.at), (true, said()));
   });
 
   test('the order they are shown in', () {

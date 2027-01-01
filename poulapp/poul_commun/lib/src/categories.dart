@@ -12,6 +12,7 @@ class OwnCategory {
     required this.color,
     this.chosen = true,
     this.parent,
+    this.at = 0,
   });
 
   /// What that app knows it by.
@@ -27,14 +28,23 @@ class OwnCategory {
 
   /// The [ref] of the category it is in, null for a main one.
   final String? parent;
+
+  /// When it took this name and colour, in milliseconds; 0 when the app does
+  /// not know. See [PoulCategories.compareCategories].
+  final int at;
 }
 
 /// What an app has to change in its own data. An unknown [ref] is a category
 /// to create.
 class CategoryChange {
-  const CategoryChange(this.ref, this.name, this.color, {this.parent})
-    : removed = false;
-  const CategoryChange.removed(this.ref)
+  const CategoryChange(
+    this.ref,
+    this.name,
+    this.color, {
+    this.parent,
+    this.at = 0,
+  }) : removed = false;
+  const CategoryChange.removed(this.ref, {this.at = 0})
     : name = '',
       color = 0,
       parent = null,
@@ -47,6 +57,11 @@ class CategoryChange {
   /// What the app knows the category it is in by, once every change is made.
   final String? parent;
   final bool removed;
+
+  /// When it was made, in milliseconds: the same for every device, however late
+  /// it hears of it. An app that dates its own changes uses this one, or what
+  /// the person changed since would be lost.
+  final int at;
 
   @override
   String toString() => removed
@@ -144,6 +159,7 @@ class _Item {
     this.chosen = true,
     this.isNew = true,
     this.wasParent,
+    this.at = 0,
   }) : wasName = name,
        wasColor = color;
 
@@ -153,8 +169,13 @@ class _Item {
   /// By what this app knows it.
   final String? wasParent;
   final bool chosen, isNew;
+  final int at;
   String name;
   int color;
+
+  /// Met by its number, nothing being agreed yet: whether what this app says
+  /// of it is the latest. Null for the others.
+  bool? later;
 }
 
 /// One list of categories for every app of the person, in their encrypted
@@ -215,11 +236,17 @@ extension FamilyCategories on PoulAccount {
   /// [byName]: that app has no other reference than the name; two categories
   /// that end up with the same one become one. [renamed]: the new names given
   /// here since the last time, by number.
+  ///
+  /// An app whose devices share their categories may receive one from another
+  /// device before it hears that it was agreed upon: [OwnCategory.at], and
+  /// [removed] for those thrown away here (when, by ref), then tell who spoke
+  /// last.
   CategoryStep compareCategories(
     PoulApp app,
     Iterable<OwnCategory> here, {
     bool byName = false,
     Map<String, String> renamed = const {},
+    Map<String, int> removed = const {},
   }) {
     final agreed = <String, _State>{}, refs = <String, String>{};
     for (final MapEntry(key: id, value: fields) in own(
@@ -250,12 +277,13 @@ extension FamilyCategories on PoulAccount {
           chosen: c.chosen,
           isNew: false,
           wasParent: c.parent,
+          at: c.at,
         ),
     ];
     final byRef = {for (final item in items) item.ref: item};
     final next = {...there};
     final tied = <String, _Item>{};
-    final leaving = <_Item>{};
+    final leaving = <_Item, String>{};
     final ids = there.keys.toList()..sort();
 
     // Known on both sides.
@@ -266,7 +294,7 @@ extension FamilyCategories on PoulAccount {
       if (item == null) {
         next[id] = _with(now, gone: true);
       } else if (now.gone) {
-        leaving.add(item);
+        leaving[item] = id;
       } else {
         tied[id] = item;
         if (item.wasName == before.name && now.name != before.name) {
@@ -282,6 +310,22 @@ extension FamilyCategories on PoulAccount {
     for (final id in ids) {
       final before = agreed[id], now = there[id]!;
       if (now.gone || !(before?.gone ?? true)) continue;
+      // Another device of this app already has it, and this one got it that
+      // way: the same number. What changed it last counts.
+      final ref = refs[id] ?? id, same = byName ? null : byRef[ref];
+      if (same != null && !tied.containsValue(same)) {
+        same.later = same.at > now.set;
+        if (!same.later!) {
+          same.name = now.name;
+          same.color = now.color;
+        }
+        tied[id] = same;
+        continue;
+      }
+      if (!byName && (removed[ref] ?? 0) > now.set) {
+        next[id] = _with(now, gone: true);
+        continue;
+      }
       final key = categoryKey(now.name);
       _Item? twin;
       for (final free in [true, false]) {
@@ -298,8 +342,7 @@ extension FamilyCategories on PoulAccount {
         }
       }
       if (twin == null) {
-        final ref = byName ? now.name : refs[id] ?? id;
-        items.add(twin = _Item(ref, now.name, now.color));
+        items.add(twin = _Item(byName ? now.name : ref, now.name, now.color));
       } else if (!tied.containsValue(twin)) {
         // The two lists meet: a chosen colour wins over the others.
         twin.name = now.name;
@@ -310,7 +353,7 @@ extension FamilyCategories on PoulAccount {
 
     // New here.
     for (final item in items) {
-      if (tied.containsValue(item) || leaving.contains(item)) continue;
+      if (tied.containsValue(item) || leaving.containsKey(item)) continue;
       final id = _newId(item.name, next);
       next[id] = (
         name: item.name,
@@ -354,6 +397,13 @@ extension FamilyCategories on PoulAccount {
           final now = state == null || state.gone ? null : state.parent;
           final up = byRef[item.wasParent];
           final here = merged[up] ?? up;
+          if (item.later case final later?) {
+            return !later
+                ? now
+                : here == item
+                ? null
+                : numbers[here];
+          }
           if (here == item || !numbers.containsKey(here)) {
             // None here, or none any more.
             final was = before == null || before.gone
@@ -449,8 +499,8 @@ extension FamilyCategories on PoulAccount {
       [
         for (final item in items)
           if (merged[item] ?? item case final kept)
-            if (leaving.contains(item) && !tied.containsValue(kept))
-              CategoryChange.removed(item.ref)
+            if (leaving[item] case final id? when !tied.containsValue(kept))
+              CategoryChange.removed(item.ref, at: next[id]?.set ?? 0)
             else if (item.isNew ||
                 kept.name != item.wasName ||
                 kept.color != item.wasColor ||
@@ -460,6 +510,7 @@ extension FamilyCategories on PoulAccount {
                 kept.name,
                 kept.color,
                 parent: parentOf(kept),
+                at: next[numbers[kept]]?.set ?? 0,
               ),
       ],
       {

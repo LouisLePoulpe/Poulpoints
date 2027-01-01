@@ -253,7 +253,13 @@ class _UpdatesSheetState extends State<UpdatesSheet> {
     return ListenableBuilder(
       listenable: _installs,
       builder: (context, _) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+        // Above the buttons of Android: « Plus tard » would leave the app.
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          16 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
