@@ -12,6 +12,10 @@ Tâches et sous-tâches, catégories, priorités, échéances datées et horaire
 
 La suppression d’une catégorie transfère ses tâches. Les exceptions de récurrence concernent l’occurrence courante. La résolution d’un conflit choisit une version complète de la tâche.
 
+## Version 0.14.1
+
+Sur Android, la petite icône des notifications est le poulpe de PoulPoints, à la place d’une simple coche. Rien d’autre ne change. Application Android : versionCode 40.
+
 ## Version 0.14.0
 
 Les jours où une tâche a été faite sont gardés : dans PoulPlan, elle reste dans l’agenda, barrée et transparente, au lieu de disparaître. Créer un compte se fait avec un code d’invitation. Quand le téléphone bloque une installation, l’appli dit pourquoi et quoi faire. Application Android : versionCode 39.

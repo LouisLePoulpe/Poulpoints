@@ -63,7 +63,7 @@ void main() {
   });
 
   test('Version displayed in About corresponds to source release', () {
-    expect(poulpointsFullVersion, '0.14.0+39');
+    expect(poulpointsFullVersion, '0.14.1+40');
   });
 
   testWidgets('New date defaults to on-time reminder even without hour', (
